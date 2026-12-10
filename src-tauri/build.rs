@@ -13,7 +13,7 @@ fn main() {
 fn copy_tdlib_runtime() {
     let manifest_dir =
         PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR 应存在"));
-    let source = manifest_dir.join("vendor/tdlib/x64/tdjson-x64-1.8.70.dll");
+    let source = manifest_dir.join("vendor/tdlib/x64/1.8.70/tdjson.dll");
     println!("cargo:rerun-if-changed={}", source.display());
 
     // OUT_DIR = target/<profile>/build/<package>-<hash>/out，可执行文件目录在其上三级。

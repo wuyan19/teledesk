@@ -114,7 +114,7 @@ cargo fmt --all
 
 ## TDLib 原生库
 
-- 版本：TDLib 1.8.70，Windows x64；文件与校验和记录在 [src-tauri/vendor/tdlib/README.md](src-tauri/vendor/tdlib/README.md)。
+- 版本：TDLib 1.8.70，Windows x64；文件与校验和记录在 [src-tauri/vendor/tdlib/README.md](src-tauri/vendor/tdlib/README.md)，路径为 `vendor/tdlib/x64/<version>/tdjson.dll`。
 - 运行时动态加载：`telegram-adapter` 优先使用 `TELEDESK_TDJSON_PATH`，其次查找可执行文件目录的 `tdjson.dll`（开发构建由 `build.rs` 复制）。
 - 发布构建：`tauri.conf.json` 的 `bundle.resources` 将其映射为 `tdjson.dll` 随安装包分发。
 - 升级流程见 vendor 目录下的 README；版本常量在 `telegram-adapter::TDLIB_VERSION`。

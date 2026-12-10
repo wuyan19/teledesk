@@ -37,7 +37,7 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "vendor/tdlib/x64/tdjson-x64-1.8.70.dll": "tdjson.dll"
+      "vendor/tdlib/x64/1.8.70/tdjson.dll": "tdjson.dll"
     }
   }
 }

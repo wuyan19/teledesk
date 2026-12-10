@@ -200,7 +200,7 @@ mod tests {
     use super::{TdjsonClient, TdjsonLibrary, resolve_library_path};
 
     fn vendored_library() -> std::path::PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/tdlib/x64/tdjson-x64-1.8.70.dll")
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vendor/tdlib/x64/1.8.70/tdjson.dll")
     }
 
     #[test]

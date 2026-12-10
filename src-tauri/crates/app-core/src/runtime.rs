@@ -1,0 +1,96 @@
+//! 应用启动、运行与关闭流程。
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use teledesk_domain::DomainEvent;
+use teledesk_event_bus::EventBus;
+use teledesk_forwarding::ForwardPlanner;
+use teledesk_infrastructure::config::AppConfig;
+use teledesk_infrastructure::paths::AppPaths;
+use teledesk_scheduler::TokioScheduler;
+use teledesk_storage::SqliteStorage;
+use teledesk_telegram_adapter::TelegramClientRegistry;
+
+use crate::context::{AppContext, Services};
+use crate::error::CoreError;
+
+/// 已启动的应用。
+pub struct App {
+    context: AppContext,
+}
+
+impl App {
+    /// 装配并启动应用。
+    pub async fn start(config: AppConfig, paths: AppPaths) -> Result<Self, CoreError> {
+        paths.ensure()?;
+
+        if config.telegram.api_id == 0 {
+            tracing::warn!("未配置 Telegram API ID / API Hash，账号授权功能在阶段 2 完成后可用");
+        }
+
+        let database_path = config.database_file(&paths);
+        let storage = SqliteStorage::connect(
+            &database_path,
+            Duration::from_millis(config.database.busy_timeout_ms),
+            config.database.wal,
+        )
+        .await?;
+        storage.migrate().await?;
+        tracing::info!(database = %database_path.display(), "业务数据库已就绪");
+
+        let events = Arc::new(EventBus::new(1024));
+        let clients = Arc::new(TelegramClientRegistry::new());
+        let scheduler = Arc::new(TokioScheduler::new());
+        let planner = Arc::new(ForwardPlanner::new());
+        let services = Services::build(&storage, &events, &clients, &planner);
+
+        let context = AppContext {
+            config,
+            paths,
+            events,
+            storage: Arc::new(storage),
+            clients,
+            scheduler,
+            services,
+        };
+
+        context
+            .events
+            .publish_domain_event(DomainEvent::SystemStatus { ready: true })?;
+        tracing::info!("应用装配完成");
+        Ok(Self { context })
+    }
+
+    /// 应用上下文。
+    #[must_use]
+    pub fn context(&self) -> &AppContext {
+        &self.context
+    }
+
+    /// 运行直至收到 Ctrl+C。
+    pub async fn run_until_shutdown(&self) -> Result<(), CoreError> {
+        tracing::info!("应用已就绪，按 Ctrl+C 退出");
+        tokio::signal::ctrl_c().await?;
+        Ok(())
+    }
+
+    /// 按顺序关闭：调度器 → Telegram 客户端 → 事件通知 → 数据库。
+    pub async fn shutdown(&self) -> Result<(), CoreError> {
+        tracing::info!("开始关闭应用");
+        self.context.scheduler.shutdown();
+
+        for (account_id, client) in self.context.clients.snapshot() {
+            if let Err(error) = client.close().await {
+                tracing::warn!(%account_id, %error, "关闭 Telegram Client 失败");
+            }
+        }
+
+        self.context
+            .events
+            .publish_domain_event(DomainEvent::SystemStatus { ready: false })?;
+        self.context.storage.close().await;
+        tracing::info!("应用已关闭");
+        Ok(())
+    }
+}

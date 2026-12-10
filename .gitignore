@@ -1,0 +1,51 @@
+# ---- Rust / Cargo ----
+target/
+**/*.rs.bk
+*.pdb
+
+# ---- 本地运行数据（数据库、日志、媒体、账号目录） ----
+data/
+logs/
+*.log
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# ---- TDLib 原生库与账号数据（阶段 2 引入） ----
+tdlib/
+tdjson*.dll
+tdjson.dll
+*.dylib
+*.so
+
+# ---- 前端 / Node ----
+node_modules/
+dist/
+dist-ssr/
+.vite/
+*.local
+npm-debug.log*
+pnpm-debug.log*
+yarn-error.log*
+
+# ---- Tauri 生成物 ----
+src-tauri/gen/
+src-tauri/target/
+*.msi
+*.nsis.zip
+
+# ---- 环境与密钥 ----
+.env
+.env.*
+*.pem
+*.key
+!docs/**/*.key
+
+# ---- IDE / OS ----
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db

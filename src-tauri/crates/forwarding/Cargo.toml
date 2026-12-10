@@ -1,0 +1,16 @@
+[package]
+name = "teledesk-forwarding"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "消息转发业务：映射、过滤与去重"
+
+[dependencies]
+teledesk-domain.workspace = true
+
+[dev-dependencies]
+time.workspace = true
+
+[lints]
+workspace = true

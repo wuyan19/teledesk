@@ -1,0 +1,167 @@
+//! 消息仓储实现。只保存索引和必要元数据，不复制全部历史消息。
+
+use async_trait::async_trait;
+use sqlx::SqlitePool;
+use teledesk_domain::{
+    AccountId, ChatId, DomainError, Message, MessageId, MessageKind, MessageRepository, UserId,
+};
+
+use crate::convert::{from_millis, storage_error, to_millis, uuid_from_str};
+
+const SELECT_BY_CHAT: &str = "SELECT account_id, chat_id, message_id, sender_id, kind, text, sent_at \
+     FROM messages WHERE account_id = ? AND chat_id = ? ORDER BY sent_at DESC LIMIT ?";
+const SELECT_ONE: &str = "SELECT account_id, chat_id, message_id, sender_id, kind, text, sent_at \
+     FROM messages WHERE account_id = ? AND chat_id = ? AND message_id = ?";
+const SEARCH: &str = "SELECT account_id, chat_id, message_id, sender_id, kind, text, sent_at \
+     FROM messages WHERE account_id = ? AND chat_id = ? AND text LIKE '%' || ? || '%' \
+     ORDER BY sent_at DESC LIMIT ?";
+const UPSERT: &str = "INSERT INTO messages (account_id, chat_id, message_id, sender_id, kind, text, \
+     sent_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(account_id, chat_id, message_id) \
+     DO UPDATE SET sender_id = excluded.sender_id, kind = excluded.kind, text = excluded.text, \
+     sent_at = excluded.sent_at";
+
+/// SQLite 消息仓储。
+#[derive(Debug, Clone)]
+pub struct SqliteMessageRepository {
+    pool: SqlitePool,
+}
+
+impl SqliteMessageRepository {
+    /// 创建仓储。
+    #[must_use]
+    pub fn new(pool: SqlitePool) -> Self {
+        Self { pool }
+    }
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct MessageRow {
+    account_id: String,
+    chat_id: i64,
+    message_id: i64,
+    sender_id: Option<i64>,
+    kind: String,
+    text: Option<String>,
+    sent_at: i64,
+}
+
+impl TryFrom<MessageRow> for Message {
+    type Error = DomainError;
+
+    fn try_from(row: MessageRow) -> Result<Self, Self::Error> {
+        Ok(Self {
+            id: MessageId(row.message_id),
+            chat_id: ChatId(row.chat_id),
+            account_id: AccountId(uuid_from_str(&row.account_id)?),
+            sender_id: row.sender_id.map(UserId),
+            kind: message_kind_from_str(&row.kind)?,
+            text: row.text,
+            sent_at: from_millis(row.sent_at)?,
+        })
+    }
+}
+
+#[async_trait]
+impl MessageRepository for SqliteMessageRepository {
+    async fn append(&self, message: &Message) -> Result<(), DomainError> {
+        sqlx::query(UPSERT)
+            .bind(message.account_id.0.to_string())
+            .bind(message.chat_id.0)
+            .bind(message.id.0)
+            .bind(message.sender_id.map(|sender_id| sender_id.0))
+            .bind(message_kind_to_str(message.kind))
+            .bind(&message.text)
+            .bind(to_millis(message.sent_at))
+            .execute(&self.pool)
+            .await
+            .map_err(storage_error)?;
+        Ok(())
+    }
+
+    async fn find(
+        &self,
+        account_id: AccountId,
+        chat_id: ChatId,
+        message_id: MessageId,
+    ) -> Result<Option<Message>, DomainError> {
+        let row = sqlx::query_as::<_, MessageRow>(SELECT_ONE)
+            .bind(account_id.0.to_string())
+            .bind(chat_id.0)
+            .bind(message_id.0)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(storage_error)?;
+        row.map(Message::try_from).transpose()
+    }
+
+    async fn list_by_chat(
+        &self,
+        account_id: AccountId,
+        chat_id: ChatId,
+        limit: u32,
+    ) -> Result<Vec<Message>, DomainError> {
+        let rows = sqlx::query_as::<_, MessageRow>(SELECT_BY_CHAT)
+            .bind(account_id.0.to_string())
+            .bind(chat_id.0)
+            .bind(i64::from(limit))
+            .fetch_all(&self.pool)
+            .await
+            .map_err(storage_error)?;
+        rows.into_iter().map(Message::try_from).collect()
+    }
+
+    async fn search(
+        &self,
+        account_id: AccountId,
+        chat_id: ChatId,
+        keyword: &str,
+        limit: u32,
+    ) -> Result<Vec<Message>, DomainError> {
+        let rows = sqlx::query_as::<_, MessageRow>(SEARCH)
+            .bind(account_id.0.to_string())
+            .bind(chat_id.0)
+            .bind(keyword)
+            .bind(i64::from(limit))
+            .fetch_all(&self.pool)
+            .await
+            .map_err(storage_error)?;
+        rows.into_iter().map(Message::try_from).collect()
+    }
+}
+
+fn message_kind_to_str(kind: MessageKind) -> &'static str {
+    match kind {
+        MessageKind::Text => "text",
+        MessageKind::Photo => "photo",
+        MessageKind::Video => "video",
+        MessageKind::File => "file",
+        MessageKind::Audio => "audio",
+        MessageKind::Voice => "voice",
+        MessageKind::Animation => "animation",
+        MessageKind::Sticker => "sticker",
+        MessageKind::Contact => "contact",
+        MessageKind::Location => "location",
+        MessageKind::Poll => "poll",
+        MessageKind::Service => "service",
+        MessageKind::Other => "other",
+    }
+}
+
+fn message_kind_from_str(value: &str) -> Result<MessageKind, DomainError> {
+    match value {
+        "text" => Ok(MessageKind::Text),
+        "photo" => Ok(MessageKind::Photo),
+        "video" => Ok(MessageKind::Video),
+        "file" => Ok(MessageKind::File),
+        "audio" => Ok(MessageKind::Audio),
+        "voice" => Ok(MessageKind::Voice),
+        "animation" => Ok(MessageKind::Animation),
+        "sticker" => Ok(MessageKind::Sticker),
+        "contact" => Ok(MessageKind::Contact),
+        "location" => Ok(MessageKind::Location),
+        "poll" => Ok(MessageKind::Poll),
+        "service" => Ok(MessageKind::Service),
+        "other" => Ok(MessageKind::Other),
+        other => Err(DomainError::Storage(format!("未知消息类型: {other}"))),
+    }
+}

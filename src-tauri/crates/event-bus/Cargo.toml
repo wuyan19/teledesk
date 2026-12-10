@@ -1,0 +1,14 @@
+[package]
+name = "teledesk-event-bus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "进程内事件总线"
+
+[dependencies]
+teledesk-domain.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

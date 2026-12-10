@@ -1,0 +1,23 @@
+[package]
+name = "teledesk-app-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "应用生命周期与模块装配"
+
+[dependencies]
+teledesk-application.workspace = true
+teledesk-domain.workspace = true
+teledesk-event-bus.workspace = true
+teledesk-forwarding.workspace = true
+teledesk-infrastructure.workspace = true
+teledesk-scheduler.workspace = true
+teledesk-storage.workspace = true
+teledesk-telegram-adapter.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

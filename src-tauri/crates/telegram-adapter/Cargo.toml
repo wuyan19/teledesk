@@ -1,0 +1,16 @@
+[package]
+name = "teledesk-telegram-adapter"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "Telegram 集成层：隔离 TDLib / rtdlib 的抽象边界"
+
+[dependencies]
+async-trait.workspace = true
+serde.workspace = true
+teledesk-domain.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

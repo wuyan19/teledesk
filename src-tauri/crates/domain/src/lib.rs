@@ -1,0 +1,34 @@
+//! 领域层：实体、值对象、领域事件与仓储端口。
+//!
+//! 本 crate 是模块化单体的核心，不依赖任何内部 crate。其他模块只能依赖这里
+//! 定义的类型和端口（见 `docs/Architecture.md` 3.3、5.1）。
+
+mod account;
+mod automation;
+mod chat;
+mod contact;
+mod error;
+mod event;
+mod forwarding;
+mod ids;
+mod message;
+mod ports;
+mod task;
+
+pub use account::{Account, AccountStatus};
+pub use automation::{Action, AutomationRule, Condition, RuleExecution, Trigger};
+pub use chat::{Chat, ChatKind};
+pub use contact::Contact;
+pub use error::DomainError;
+pub use event::{DomainEvent, EVENT_SCHEMA_VERSION, EventEnvelope};
+pub use forwarding::{
+    ForwardFilters, ForwardLog, ForwardMapping, ForwardRequest, ForwardStatus, ForwardStrategy,
+    MappingStatus,
+};
+pub use ids::{AccountId, ChatId, MappingId, MessageId, RuleId, TaskId, UserId};
+pub use message::{Message, MessageKind};
+pub use ports::{
+    AccountRepository, ChatRepository, ContactRepository, EventRepository, ForwardRepository,
+    MessageRepository, RuleRepository, SettingsRepository, TaskRepository,
+};
+pub use task::{ExecutionStatus, ScheduledTask, TaskExecution, TaskSchedule, TaskStatus, TaskType};

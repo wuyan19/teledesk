@@ -1,0 +1,16 @@
+[package]
+name = "teledesk-automation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "自动化规则引擎：触发器、条件与动作求值"
+
+[dependencies]
+teledesk-domain.workspace = true
+
+[dev-dependencies]
+time.workspace = true
+
+[lints]
+workspace = true

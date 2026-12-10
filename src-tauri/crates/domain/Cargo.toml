@@ -1,0 +1,18 @@
+[package]
+name = "teledesk-domain"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "领域模型、领域事件与仓储端口；不依赖任何内部 crate"
+
+[dependencies]
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+time.workspace = true
+uuid.workspace = true
+
+[lints]
+workspace = true

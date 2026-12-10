@@ -1,0 +1,17 @@
+[package]
+name = "teledesk-scheduler"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+description = "定时任务调度：只管理时间与生命周期"
+
+[dependencies]
+async-trait.workspace = true
+teledesk-domain.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

@@ -12,3 +12,9 @@ pub use client::{AuthorizationState, TelegramClient};
 pub use error::TelegramError;
 pub use registry::TelegramClientRegistry;
 pub use update::{ConnectionState, TelegramUpdate};
+
+/// 与 `rtdlib` 锁定的 TDLib 版本。升级原生库时必须同步升级 `rtdlib` 并更新此处。
+pub const TDLIB_VERSION: &str = "1.8.70";
+
+/// 随应用分发的 TDLib 动态库文件名。
+pub const TDLIB_LIBRARY: &str = "tdjson.dll";

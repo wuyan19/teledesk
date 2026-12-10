@@ -2,16 +2,16 @@
 
 以 TDLib 为通信基础、Rust 为业务引擎、React 为交互界面的通用 Telegram 桌面管理平台。架构基准见 [docs/Architecture.md](docs/Architecture.md)。
 
-当前进度：已完成 Git 仓库与 Rust Workspace 骨架（阶段 1 的 Rust 部分）。Tauri 2 桌面壳与 React 前端尚未接入，`rtdlib` / TDLib 原生库按规划在阶段 2 引入。
+当前进度：阶段 1 已完成——Rust Workspace、SQLite、日志与配置、Tauri 2 桌面壳、React 界面、IPC 与事件桥接。TDLib 1.8.70 预编译库已纳入仓库并随应用分发；`rtdlib` 接入与账号授权属于阶段 2。
 
 ## 技术栈
 
 | 层级 | 技术 |
 |---|---|
-| 桌面框架 | Tauri 2（待接入） |
-| 前端 | React + TypeScript + Vite + shadcn/ui + Tailwind CSS |
+| 桌面框架 | Tauri 2.13 + WebView2 |
+| 前端 | React 19 + TypeScript + Vite + Tailwind CSS + TanStack Query + Zustand |
 | 后端 | Rust（Tokio，模块化单体） |
-| Telegram | TDLib + rtdlib（阶段 2） |
+| Telegram | TDLib 1.8.70（已 vendored）+ 规划中的 rtdlib |
 | 存储 | SQLite + SQLx（WAL 模式） |
 | 日志 | tracing + tracing-subscriber + 按天滚动文件 |
 
@@ -19,32 +19,47 @@
 
 ```text
 teledesk/
-├── docs/Architecture.md        # 架构基准文档
-├── rust-toolchain.toml         # 工具链与组件
+├── docs/Architecture.md          # 架构基准文档
+├── index.html                    # 前端入口
+├── package.json / pnpm-lock.yaml
+├── src/                          # React 前端（feature-based）
+│   ├── app/                      # App、路由、Provider
+│   ├── components/               # 通用组件与布局
+│   ├── features/                 # 各业务模块页面
+│   ├── lib/                      # IPC、事件、格式化、导航
+│   ├── stores/                   # Zustand 状态
+│   ├── styles/                   # Tailwind 主题与基础样式
+│   └── types/                    # 与后端 DTO 对应的类型
+├── vite.config.ts / tsconfig.json
 └── src-tauri/
-    ├── Cargo.toml              # workspace + teledesk 可执行程序
-    ├── Cargo.lock              # 依赖版本锁定（必须提交）
+    ├── Cargo.toml                # workspace + teledesk 可执行程序
+    ├── Cargo.lock                # 依赖版本锁定（必须提交）
+    ├── tauri.conf.json           # 窗口、CSP、资源与安装包配置
+    ├── build.rs                  # Tauri 构建 + TDLib 原生库复制
+    ├── capabilities/default.json
+    ├── icons/                    # 应用图标（generate.py 可重生成）
+    ├── vendor/tdlib/             # TDLib 预编译库与说明
     ├── src/
-    │   ├── main.rs             # 入口：参数、配置、日志、启动/关闭
-    │   ├── commands/           # Tauri Command 层（占位）
-    │   └── events/             # Tauri Event 桥接层（占位）
+    │   ├── main.rs               # 启动、窗口、关闭流程
+    │   ├── commands/             # Tauri Command（仅 IPC 转换）
+    │   └── events/               # 事件总线 → Tauri Event
     └── crates/
-        ├── app-core/           # 应用生命周期与模块装配
-        ├── domain/             # 实体、领域事件、仓储端口
-        ├── application/        # 应用服务与用例编排
-        ├── telegram-adapter/   # 隔离 TDLib / rtdlib 的抽象边界
-        ├── storage/            # SQLite 连接、迁移与仓储实现
-        ├── event-bus/          # 进程内事件总线
-        ├── scheduler/          # 定时调度
-        ├── automation/         # 规则引擎（触发器/条件/动作）
-        ├── forwarding/         # 转发计划、过滤与去重
-        └── infrastructure/     # 配置、日志、目录、安全存储
+        ├── app-core/             # 应用生命周期与模块装配
+        ├── domain/               # 实体、领域事件、仓储端口
+        ├── application/          # 应用服务与用例编排
+        ├── telegram-adapter/     # 隔离 TDLib / rtdlib 的抽象边界
+        ├── storage/              # SQLite 连接、迁移与仓储实现
+        ├── event-bus/            # 进程内事件总线
+        ├── scheduler/            # 定时调度
+        ├── automation/           # 规则引擎（触发器/条件/动作）
+        ├── forwarding/           # 转发计划、过滤与去重
+        └── infrastructure/       # 配置、日志、目录、安全存储
 ```
 
 ## 模块依赖方向
 
 ```text
-teledesk (bin)
+teledesk (bin, Tauri)
 └── app-core
     ├── application ──┬── domain
     │                 ├── telegram-adapter ── domain
@@ -67,18 +82,36 @@ teledesk (bin)
 ## 开发命令
 
 ```powershell
+# 前端依赖（首次）
+pnpm install
+
+# 桌面开发（Vite + Tauri 热更新）
+pnpm tauri dev
+
+# 仅前端浏览器预览：http://127.0.0.1:1420
+pnpm dev
+
+# 前端类型检查与构建
+pnpm build
+
+# 桌面安装包（NSIS）
+pnpm tauri build
+
+# Rust 检查与测试
 cd src-tauri
-cargo run                                  # 启动骨架程序，Ctrl+C 退出
-cargo run -- --version                     # 版本
-cargo run -- --config .\dev.toml           # 指定配置文件
-cargo test --workspace                     # 单元与集成测试
+cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 ```
 
-## 运行数据目录
+## TDLib 原生库
 
-默认位置：
+- 版本：TDLib 1.8.70，Windows x64；文件与校验和记录在 [src-tauri/vendor/tdlib/README.md](src-tauri/vendor/tdlib/README.md)。
+- 开发构建：`src-tauri/build.rs` 将其复制为 `target/debug/tdjson.dll`，与可执行文件同目录。
+- 发布构建：`tauri.conf.json` 的 `bundle.resources` 将其映射为 `tdjson.dll` 随安装包分发。
+- 升级流程见 vendor 目录下的 README；必须与 `rtdlib` 版本同步。
+
+## 运行数据目录
 
 | 内容 | 路径 |
 |---|---|
@@ -87,7 +120,14 @@ cargo fmt --all
 | 日志 | `%LOCALAPPDATA%\Teledesk\data\logs` |
 | TDLib 账号数据 | `%LOCALAPPDATA%\Teledesk\data\tdlib\<account-id>` |
 
-开发时可用 `TELEDESK_HOME` 指定根目录，配置、数据、日志、缓存会分别写入其下的 `config/`、`data/`、`logs/`、`cache/`。
+开发时可用 `TELEDESK_HOME` 指定根目录（其下 `config/`、`data/`、`logs/`、`cache/`），用 `TELEDESK_CONFIG` 指定配置文件。
+
+## 界面结构
+
+- 侧边栏按「概览 / 资源 / 自动化 / 系统」分组，对应架构第 4 章的 12 个业务模块。
+- 运行概览：线路状态（账号隔离模型）、关键指标、实时事件流、阶段进度。
+- 其余模块在数据接入前展示模块范围与阶段，不做空白页。
+- 视觉主题为「电报交换台」：深孔雀色工作台、IBM Plex 字体、橙色信号点；主题变量集中在 `src/styles/index.css`。
 
 ## 实现约定
 
@@ -97,11 +137,11 @@ cargo fmt --all
 - TDLib 数据库按账号隔离，与业务数据库分开存放。
 - 日志不得包含验证码、密码、二步验证密码、API Hash 与敏感会话数据。
 - 敏感凭据通过 `infrastructure::security::SecretStore` 端口访问；Windows DPAPI / Credential Manager 实现在阶段 2 提供。
-- 依赖版本以 `src-tauri/Cargo.lock` 为准，升级依赖需单独评审。
+- 依赖版本以 `src-tauri/Cargo.lock` 与 `pnpm-lock.yaml` 为准，升级依赖需单独评审。
 
 ## 后续步骤
 
-1. 阶段 1 剩余：Tauri 2 桌面壳、React 前端、IPC 与事件桥接、基础 UI 布局。
-2. 阶段 2：TDLib 原生库构建、`rtdlib` 接入、账号授权、多账号、更新接收。
+1. 阶段 2：`rtdlib` 接入、TDLib 参数与授权流程、多账号客户端、更新接收循环、会话与消息监听。
+2. 阶段 3：会话、联系人、频道与消息管理页面接入真实数据。
 3. 阶段 4：转发执行器、失败重试、持久化去重与转发日志。
-4. 阶段 5：调度器装配、事件监控与统计。
+4. 阶段 5：调度器装配、事件监控、日志检索与统计。

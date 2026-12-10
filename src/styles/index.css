@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "IBM Plex Sans Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
+
+  --color-ink: #10231e;
+  --color-paper: #f2f3ee;
+  --color-surface: #fbfbf7;
+  --color-line: #dde2d8;
+  --color-muted: #6b766a;
+  --color-petrol: #0e6b5c;
+  --color-petrol-dark: #0b5549;
+  --color-signal: #d96836;
+  --color-ok: #2f7d5a;
+  --color-warn: #a9761c;
+  --color-err: #b4443c;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    @apply bg-paper font-sans text-ink antialiased;
+  }
+
+  ::selection {
+    background: rgb(217 104 54 / 0.22);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-signal);
+    outline-offset: 2px;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgb(16 35 30 / 0.22) transparent;
+  }
+}
+
+/* 电报交换台的“线路”母题：虚线表示尚未建立连接的通道。 */
+.rail-line {
+  background-image: linear-gradient(
+    to right,
+    rgb(251 251 247 / 0.3) 0 6px,
+    transparent 6px 14px
+  );
+  background-repeat: repeat-x;
+  background-size: 14px 1px;
+}
+
+.live-dot {
+  animation: live-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes live-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot {
+    animation: none;
+    opacity: 1;
+  }
+}

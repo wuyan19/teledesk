@@ -13,12 +13,14 @@ logs/
 *.sqlite
 *.sqlite3
 
-# ---- TDLib 原生库与账号数据（阶段 2 引入） ----
-tdlib/
+# ---- TDLib 运行时数据与本地原生库副本 ----
+data/tdlib/
 tdjson*.dll
 tdjson.dll
 *.dylib
 *.so
+# 仓库内 vendored 的 TDLib 原生库需要提交（见 src-tauri/vendor/tdlib/README.md）
+!src-tauri/vendor/tdlib/**/tdjson*.dll
 
 # ---- 前端 / Node ----
 node_modules/

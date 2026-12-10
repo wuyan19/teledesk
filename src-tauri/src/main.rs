@@ -50,6 +50,7 @@ fn main() -> Result<()> {
             commands::chats::list_messages,
             commands::chats::chat_sync,
             commands::chats::message_sync,
+            commands::chats::message_send,
             commands::forwarding::list_forward_mappings,
             commands::rules::list_rules,
             commands::tasks::list_tasks,

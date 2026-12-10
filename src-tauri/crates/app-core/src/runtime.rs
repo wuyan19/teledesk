@@ -57,9 +57,7 @@ impl App {
                 tdlib_root: config.tdlib_root(&paths),
             },
         ));
-        if let Err(error) = sessions.restore_offline().await {
-            tracing::warn!(%error, "恢复账号离线状态失败");
-        }
+        sessions.restore_sessions().await;
 
         let context = AppContext {
             config,

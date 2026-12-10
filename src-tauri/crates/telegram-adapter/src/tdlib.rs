@@ -314,6 +314,37 @@ impl TdlibClient {
             .collect())
     }
 
+    /// 发送文本消息，返回 TDLib 生成的消息对象。
+    pub async fn send_text_message(
+        &self,
+        chat_id: ChatId,
+        text: &str,
+    ) -> Result<Message, TelegramError> {
+        let response = self
+            .request(json!({
+                "@type": "sendMessage",
+                "chat_id": chat_id.0,
+                "topic_id": null,
+                "reply_to": null,
+                "options": null,
+                "reply_markup": null,
+                "input_message_content": {
+                    "@type": "inputMessageText",
+                    "text": {
+                        "@type": "formattedText",
+                        "text": text,
+                        "entities": []
+                    },
+                    "link_preview_options": null,
+                    "clear_draft": false
+                }
+            }))
+            .await?;
+
+        parse_message(&response, self.config.account_id)
+            .ok_or_else(|| TelegramError::Protocol("sendMessage 响应无法解析为消息".to_owned()))
+    }
+
     /// 关闭客户端：先让 TDLib 落盘，再停止接收线程并销毁句柄。
     pub async fn close(&self) {
         let _ = self

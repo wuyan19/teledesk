@@ -64,3 +64,19 @@ pub async fn message_sync(
         .sync_history(account_id, ChatId(chat_id), limit.unwrap_or(50))
         .await?)
 }
+
+/// 发送文本消息并返回已入库的消息。
+#[tauri::command]
+pub async fn message_send(
+    app: State<'_, App>,
+    account_id: String,
+    chat_id: i64,
+    text: String,
+) -> Result<Message, CommandError> {
+    let account_id = AccountId(parse_uuid(&account_id, "accountId")?);
+    Ok(app
+        .context()
+        .sessions
+        .send_text(account_id, ChatId(chat_id), &text)
+        .await?)
+}

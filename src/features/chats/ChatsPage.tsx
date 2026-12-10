@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
-import { Inbox, MessagesSquare, Pin, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Inbox, MessagesSquare, Pin, RefreshCw, Send } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { Badge } from "../../components/common/Badge";
@@ -15,7 +15,7 @@ import {
   messageKindLabels,
 } from "../../lib/format";
 import { cn } from "../../lib/utils";
-import type { Chat, ChatKind } from "../../types/api";
+import type { Chat, ChatKind, Message } from "../../types/api";
 
 const kindGlyphs: Record<ChatKind, string> = {
   private: "P",
@@ -40,6 +40,10 @@ export function ChatsPage() {
   const accounts = accountsQuery.data;
   const [accountId, setAccountId] = useState<string | null>(null);
   const [selectedChatId, setSelectedChatId] = useState<number | null>(null);
+  const [draft, setDraft] = useState("");
+  const [sendError, setSendError] = useState<string | null>(null);
+  const endRef = useRef<HTMLDivElement>(null);
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     if (!accounts?.length) {
@@ -111,6 +115,37 @@ export function ChatsPage() {
   });
 
   const messages = sortMessages(messagesQuery.data ?? []);
+  const online = account?.status === "online";
+
+  const sendMutation = useMutation({
+    mutationFn: (text: string) => {
+      if (!accountId || selectedChatId === null) {
+        throw new Error("请先选择账号与会话");
+      }
+      return api.sendMessage(accountId, selectedChatId, text);
+    },
+    onSuccess: (message: Message) => {
+      setDraft("");
+      setSendError(null);
+      queryClient.setQueryData<Message[]>(
+        ["messages", accountId, selectedChatId],
+        (current) => [...(current ?? []), message],
+      );
+    },
+    onError: (error) => setSendError(errorMessage(error)),
+  });
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [messages.length, selectedChatId]);
+
+  const submitDraft = () => {
+    const text = draft.trim();
+    if (!text || !online || sendMutation.isPending) {
+      return;
+    }
+    sendMutation.mutate(text);
+  };
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -342,8 +377,54 @@ export function ChatsPage() {
                         </div>
                       );
                     })}
+                    <div ref={endRef} />
                   </div>
                 )}
+
+                <div className="border-t border-line px-4 py-3">
+                  {sendError ? (
+                    <p className="mb-2 text-[11px] leading-relaxed text-err">
+                      {sendError}
+                    </p>
+                  ) : null}
+                  <div className="flex items-end gap-2">
+                    <textarea
+                      value={draft}
+                      onChange={(event) => setDraft(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" && !event.shiftKey) {
+                          event.preventDefault();
+                          submitDraft();
+                        }
+                      }}
+                      rows={1}
+                      placeholder={
+                        online
+                          ? "输入消息，Enter 发送，Shift+Enter 换行"
+                          : "账号离线，无法发送消息"
+                      }
+                      disabled={!online || sendMutation.isPending}
+                      className="max-h-28 min-h-9 flex-1 resize-none rounded-md border border-line bg-paper px-3 py-2 text-[12px] leading-relaxed text-ink outline-none transition-colors placeholder:text-muted/50 focus:border-petrol disabled:cursor-not-allowed disabled:opacity-50"
+                    />
+                    <Button
+                      size="sm"
+                      onClick={submitDraft}
+                      disabled={!online || !draft.trim() || sendMutation.isPending}
+                    >
+                      {sendMutation.isPending ? (
+                        <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Send className="h-3.5 w-3.5" />
+                      )}
+                      发送
+                    </Button>
+                  </div>
+                  {!online ? (
+                    <p className="mt-2 text-[10px] leading-relaxed text-muted">
+                      账号当前离线；启动恢复会话或重新登录后可发送。
+                    </p>
+                  ) : null}
+                </div>
               </>
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-12 text-center">

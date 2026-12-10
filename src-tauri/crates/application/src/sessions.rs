@@ -43,6 +43,20 @@ struct ActiveSession {
     driver: JoinHandle<()>,
 }
 
+struct SessionContext {
+    accounts: Arc<dyn AccountRepository>,
+    messages: Arc<dyn MessageRepository>,
+    events: Arc<EventBus>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SessionMode {
+    /// 新建登录：等待手机号后继续索要验证码。
+    Login,
+    /// 启动恢复：会话有效则直接在线，失效则回到离线等待重新登录。
+    Restore,
+}
+
 /// 账号登录与 TDLib 会话管理。
 ///
 /// 每个账号一个客户端；授权状态与 TDLib 更新在这里转换成账号状态和领域事件，
@@ -82,18 +96,61 @@ impl LoginManager {
         self.settings.is_configured()
     }
 
-    /// 应用启动时把上次运行遗留的在线状态恢复为离线（会话尚未重建）。
-    pub async fn restore_offline(&self) -> Result<(), AppError> {
-        for account in self.accounts.list().await? {
-            if account.status == AccountStatus::Offline {
+    /// 启动时恢复已授权账号的 TDLib 会话；会话失效则回到离线，等待重新登录。
+    pub async fn restore_sessions(&self) {
+        let accounts = match self.accounts.list().await {
+            Ok(accounts) => accounts,
+            Err(error) => {
+                tracing::warn!(%error, "读取账号列表失败，跳过会话恢复");
+                return;
+            }
+        };
+
+        if !self.settings.is_configured() {
+            for account in accounts {
+                self.offline_account(account).await;
+            }
+            return;
+        }
+
+        for account in accounts {
+            if !account.authorized {
+                self.offline_account(account).await;
                 continue;
             }
-            let mut account = account;
-            account.status = AccountStatus::Offline;
-            account.updated_at = OffsetDateTime::now_utc();
-            self.accounts.save(&account).await?;
+
+            update_status(
+                &self.accounts,
+                &self.events,
+                account.id,
+                AccountStatus::Connecting,
+            )
+            .await;
+            if let Err(error) = self
+                .spawn_session(account.clone(), SessionMode::Restore)
+                .await
+            {
+                tracing::warn!(account_id = %account.id, %error, "恢复账号会话失败");
+                update_status(
+                    &self.accounts,
+                    &self.events,
+                    account.id,
+                    AccountStatus::Offline,
+                )
+                .await;
+            }
         }
-        Ok(())
+    }
+
+    async fn offline_account(&self, mut account: Account) {
+        if account.status == AccountStatus::Offline {
+            return;
+        }
+        account.status = AccountStatus::Offline;
+        account.updated_at = OffsetDateTime::now_utc();
+        if let Err(error) = self.accounts.save(&account).await {
+            tracing::warn!(account_id = %account.id, %error, "更新账号离线状态失败");
+        }
     }
 
     /// 开始手机号登录：创建账号记录与 TDLib 客户端。
@@ -122,34 +179,65 @@ impl LoginManager {
         self.accounts.save(&account).await?;
         self.publish_status(account.id, AccountStatus::Connecting)?;
 
+        if let Err(error) = self
+            .spawn_session(account.clone(), SessionMode::Login)
+            .await
+        {
+            // 登录未建立时删除临时账号记录，避免占用手机号唯一索引。
+            let _ = self.accounts.delete(account.id).await;
+            return Err(error);
+        }
+
+        Ok(account)
+    }
+
+    async fn spawn_session(&self, account: Account, mode: SessionMode) -> Result<(), AppError> {
         let config = TdlibConfig::for_account(
             account.id,
             self.settings.api_id,
             self.settings.api_hash.clone(),
             self.settings.tdlib_root.join(account.id.to_string()),
         );
-        let (client, updates) = match TdlibClient::open(config).await {
-            Ok(opened) => opened,
-            Err(error) => {
-                // 登录未建立时删除临时账号记录，避免占用手机号唯一索引。
-                let _ = self.accounts.delete(account.id).await;
-                return Err(error.into());
-            }
-        };
+        let (client, updates) = TdlibClient::open(config).await?;
 
         let driver = tokio::spawn(drive_session(
             account.id,
             account.phone.clone(),
+            mode,
             Arc::clone(&client),
             updates,
-            Arc::clone(&self.accounts),
-            Arc::clone(&self.messages),
-            Arc::clone(&self.events),
+            SessionContext {
+                accounts: Arc::clone(&self.accounts),
+                messages: Arc::clone(&self.messages),
+                events: Arc::clone(&self.events),
+            },
         ));
         self.sessions_guard()
             .insert(account.id, ActiveSession { client, driver });
+        Ok(())
+    }
 
-        Ok(account)
+    /// 发送文本消息并写入本地索引、广播事件。
+    pub async fn send_text(
+        &self,
+        account_id: AccountId,
+        chat_id: ChatId,
+        text: &str,
+    ) -> Result<Message, AppError> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(DomainError::Validation("消息内容不能为空".to_owned()).into());
+        }
+
+        let message = self
+            .client(account_id)?
+            .send_text_message(chat_id, text)
+            .await?;
+        self.messages.append(&message).await?;
+        self.events.publish_domain_event(DomainEvent::NewMessage {
+            message: message.clone(),
+        })?;
+        Ok(message)
     }
 
     /// 从 Telegram 同步会话列表并写入本地缓存。
@@ -265,12 +353,16 @@ impl LoginManager {
 async fn drive_session(
     account_id: AccountId,
     phone: String,
+    mode: SessionMode,
     client: Arc<TdlibClient>,
     mut updates: tokio::sync::broadcast::Receiver<TdlibUpdate>,
-    accounts: Arc<dyn AccountRepository>,
-    messages: Arc<dyn MessageRepository>,
-    events: Arc<EventBus>,
+    context: SessionContext,
 ) {
+    let SessionContext {
+        accounts,
+        messages,
+        events,
+    } = context;
     loop {
         match updates.recv().await {
             Ok(TdlibUpdate::AuthorizationState { state, hint }) => {
@@ -279,16 +371,35 @@ async fn drive_session(
                 }
                 match state {
                     AuthorizationState::WaitTdlibParameters => {}
-                    AuthorizationState::WaitPhoneNumber => {
-                        if let Err(error) = client.set_authentication_phone_number(&phone).await {
-                            tracing::warn!(%account_id, %error, "提交手机号失败");
-                            update_status(&accounts, &events, account_id, AccountStatus::Failed)
+                    AuthorizationState::WaitPhoneNumber => match mode {
+                        SessionMode::Login => {
+                            if let Err(error) = client.set_authentication_phone_number(&phone).await
+                            {
+                                tracing::warn!(%account_id, %error, "提交手机号失败");
+                                update_status(
+                                    &accounts,
+                                    &events,
+                                    account_id,
+                                    AccountStatus::Failed,
+                                )
                                 .await;
+                                break;
+                            }
+                            update_status(
+                                &accounts,
+                                &events,
+                                account_id,
+                                AccountStatus::Connecting,
+                            )
+                            .await;
+                        }
+                        SessionMode::Restore => {
+                            tracing::info!(%account_id, "会话已失效，需要重新登录");
+                            expire_session(&accounts, &events, account_id).await;
+                            let _ = client.close().await;
                             break;
                         }
-                        update_status(&accounts, &events, account_id, AccountStatus::Connecting)
-                            .await;
-                    }
+                    },
                     AuthorizationState::WaitCode => {
                         update_status(
                             &accounts,
@@ -381,6 +492,30 @@ async fn update_identity(
         status: AccountStatus::Online,
     }) {
         tracing::warn!(%account_id, %error, "发布授权事件失败");
+    }
+}
+
+async fn expire_session(
+    accounts: &Arc<dyn AccountRepository>,
+    events: &Arc<EventBus>,
+    account_id: AccountId,
+) {
+    let Ok(Some(mut account)) = accounts.find(account_id).await else {
+        return;
+    };
+    account.authorized = false;
+    account.status = AccountStatus::Offline;
+    account.updated_at = OffsetDateTime::now_utc();
+
+    if let Err(error) = accounts.save(&account).await {
+        tracing::warn!(%account_id, %error, "保存会话失效状态失败");
+        return;
+    }
+    if let Err(error) = events.publish_domain_event(DomainEvent::AccountAuthorization {
+        account_id,
+        status: AccountStatus::Offline,
+    }) {
+        tracing::warn!(%account_id, %error, "发布会话失效事件失败");
     }
 }
 

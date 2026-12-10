@@ -98,4 +98,16 @@ export const api = {
       limit,
     });
   },
+
+  async sendMessage(
+    accountId: string,
+    chatId: number,
+    text: string,
+  ): Promise<Message> {
+    return invokeCommand<Message>("message_send", {
+      accountId,
+      chatId,
+      text,
+    });
+  },
 };

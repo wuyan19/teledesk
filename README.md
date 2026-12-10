@@ -21,17 +21,21 @@
 teledesk/
 ├── docs/Architecture.md          # 架构基准文档
 ├── docs/Decisions.md             # 实现决策（TDLib 接入方式等）
-├── index.html                    # 前端入口
-├── package.json / pnpm-lock.yaml
-├── src/                          # React 前端（feature-based）
-│   ├── app/                      # App、路由、Provider
-│   ├── components/               # 通用组件与布局
-│   ├── features/                 # 各业务模块页面
-│   ├── lib/                      # IPC、事件、格式化、导航
-│   ├── stores/                   # Zustand 状态
-│   ├── styles/                   # Tailwind 主题与基础样式
-│   └── types/                    # 与后端 DTO 对应的类型
-├── vite.config.ts / tsconfig.json
+├── package.json                  # 工作区脚本：委托前端构建、驱动 Tauri CLI
+├── pnpm-workspace.yaml           # pnpm 工作区（frontend）
+├── pnpm-lock.yaml
+├── frontend/                     # React 前端（feature-based）
+│   ├── package.json
+│   ├── index.html
+│   ├── vite.config.ts / tsconfig.json
+│   └── src/
+│       ├── app/                  # App、路由、Provider
+│       ├── components/           # 通用组件与布局
+│       ├── features/             # 各业务模块页面
+│       ├── lib/                  # IPC、事件、格式化、导航
+│       ├── stores/               # Zustand 状态
+│       ├── styles/               # Tailwind 主题与基础样式
+│       └── types/                # 与后端 DTO 对应的类型
 └── src-tauri/
     ├── Cargo.toml                # workspace + teledesk 可执行程序
     ├── Cargo.lock                # 依赖版本锁定（必须提交）
@@ -83,7 +87,7 @@ teledesk (bin, Tauri)
 ## 开发命令
 
 ```powershell
-# 前端依赖（首次）
+# 前端依赖（首次，工作区根目录执行）
 pnpm install
 
 # 桌面开发（Vite + Tauri 热更新）
@@ -105,6 +109,8 @@ cargo test -p teledesk-telegram-adapter --test tdlib_session -- --ignored   # �
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 ```
+
+根目录脚本只是工作区入口：`dev` / `build` 通过 pnpm filter 委托给 `frontend/`，`tauri` 指向 Tauri CLI。
 
 ## TDLib 原生库
 

@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use teledesk_application::{
-    AccountService, ChatService, ForwardService, MessageService, RuleService, TaskService,
+    AccountService, ChatService, ForwardService, LoginManager, MessageService, RuleService,
+    TaskService,
 };
 use teledesk_event_bus::EventBus;
 use teledesk_forwarding::ForwardPlanner;
@@ -76,6 +77,8 @@ pub struct AppContext {
     pub clients: Arc<TelegramClientRegistry>,
     /// 定时任务调度器。
     pub scheduler: Arc<TokioScheduler>,
+    /// 账号登录与 TDLib 会话管理。
+    pub sessions: Arc<LoginManager>,
     /// 应用服务。
     pub services: Services,
 }

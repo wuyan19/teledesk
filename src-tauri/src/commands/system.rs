@@ -34,13 +34,17 @@ pub struct SystemStatus {
 #[tauri::command]
 pub async fn system_status(app: State<'_, App>) -> Result<SystemStatus, CommandError> {
     let accounts = app.context().services.accounts.list().await?;
+    let connected_clients = accounts
+        .iter()
+        .filter(|account| account.status == teledesk_domain::AccountStatus::Online)
+        .count();
     let context = app.context();
 
     Ok(SystemStatus {
         version: env!("CARGO_PKG_VERSION").to_owned(),
         ready: true,
         accounts: accounts.len(),
-        connected_clients: context.clients.len(),
+        connected_clients,
         event_capacity: context.events.capacity(),
         database_path: context
             .config

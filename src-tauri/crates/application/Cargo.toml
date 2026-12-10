@@ -14,8 +14,13 @@ teledesk-forwarding.workspace = true
 teledesk-telegram-adapter.workspace = true
 thiserror.workspace = true
 time.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+
+[dev-dependencies]
+teledesk-storage.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

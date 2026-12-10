@@ -70,7 +70,7 @@ export function Sidebar() {
         </p>
         <p className="mt-1.5 flex items-center gap-2 text-[12px] text-paper/70">
           <span className="h-1.5 w-1.5 rounded-full bg-signal" />
-          阶段 1 · 桌面壳
+          阶段 2 · Telegram 核心
         </p>
       </div>
     </aside>

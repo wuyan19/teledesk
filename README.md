@@ -2,7 +2,7 @@
 
 以 TDLib 为通信基础、Rust 为业务引擎、React 为交互界面的通用 Telegram 桌面管理平台。架构基准见 [docs/Architecture.md](docs/Architecture.md)。
 
-当前进度：阶段 1 已完成——Rust Workspace、SQLite、日志与配置、Tauri 2 桌面壳、React 界面、IPC 与事件桥接。TDLib 1.8.70 预编译库已纳入仓库并随应用分发；`rtdlib` 接入与账号授权属于阶段 2。
+当前进度：阶段 1 已完成（Workspace、SQLite、日志配置、Tauri 2 壳、React 界面、IPC 与事件桥接）。阶段 2 进行中：TDLib 1.8.70 动态加载、手机号 / 验证码 / 二步验证登录、账号状态事件与消息监听入库；会话列表与消息界面待接入。TDLib 接入方式见 [docs/Decisions.md](docs/Decisions.md)。
 
 ## 技术栈
 
@@ -11,7 +11,7 @@
 | 桌面框架 | Tauri 2.13 + WebView2 |
 | 前端 | React 19 + TypeScript + Vite + Tailwind CSS + TanStack Query + Zustand |
 | 后端 | Rust（Tokio，模块化单体） |
-| Telegram | TDLib 1.8.70（已 vendored）+ 规划中的 rtdlib |
+| Telegram | TDLib 1.8.70（运行时动态加载 tdjson） |
 | 存储 | SQLite + SQLx（WAL 模式） |
 | 日志 | tracing + tracing-subscriber + 按天滚动文件 |
 
@@ -20,6 +20,7 @@
 ```text
 teledesk/
 ├── docs/Architecture.md          # 架构基准文档
+├── docs/Decisions.md             # 实现决策（TDLib 接入方式等）
 ├── index.html                    # 前端入口
 ├── package.json / pnpm-lock.yaml
 ├── src/                          # React 前端（feature-based）
@@ -46,8 +47,8 @@ teledesk/
     └── crates/
         ├── app-core/             # 应用生命周期与模块装配
         ├── domain/               # 实体、领域事件、仓储端口
-        ├── application/          # 应用服务与用例编排
-        ├── telegram-adapter/     # 隔离 TDLib / rtdlib 的抽象边界
+        ├── application/          # 应用服务、登录编排与用例
+        ├── telegram-adapter/     # tdjson 动态加载与 TDLib 协议隔离
         ├── storage/              # SQLite 连接、迁移与仓储实现
         ├── event-bus/            # 进程内事件总线
         ├── scheduler/            # 定时调度
@@ -100,6 +101,7 @@ pnpm tauri build
 # Rust 检查与测试
 cd src-tauri
 cargo test --workspace
+cargo test -p teledesk-telegram-adapter --test tdlib_session -- --ignored   # 真实 TDLib 客户端冒烟
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 ```
@@ -107,9 +109,9 @@ cargo fmt --all
 ## TDLib 原生库
 
 - 版本：TDLib 1.8.70，Windows x64；文件与校验和记录在 [src-tauri/vendor/tdlib/README.md](src-tauri/vendor/tdlib/README.md)。
-- 开发构建：`src-tauri/build.rs` 将其复制为 `target/debug/tdjson.dll`，与可执行文件同目录。
+- 运行时动态加载：`telegram-adapter` 优先使用 `TELEDESK_TDJSON_PATH`，其次查找可执行文件目录的 `tdjson.dll`（开发构建由 `build.rs` 复制）。
 - 发布构建：`tauri.conf.json` 的 `bundle.resources` 将其映射为 `tdjson.dll` 随安装包分发。
-- 升级流程见 vendor 目录下的 README；必须与 `rtdlib` 版本同步。
+- 升级流程见 vendor 目录下的 README；版本常量在 `telegram-adapter::TDLIB_VERSION`。
 
 ## 运行数据目录
 
@@ -120,12 +122,13 @@ cargo fmt --all
 | 日志 | `%LOCALAPPDATA%\Teledesk\data\logs` |
 | TDLib 账号数据 | `%LOCALAPPDATA%\Teledesk\data\tdlib\<account-id>` |
 
-开发时可用 `TELEDESK_HOME` 指定根目录（其下 `config/`、`data/`、`logs/`、`cache/`），用 `TELEDESK_CONFIG` 指定配置文件。
+开发时可用 `TELEDESK_HOME` 指定根目录（其下 `config/`、`data/`、`logs/`、`cache/`），用 `TELEDESK_CONFIG` 指定配置文件；`TELEDESK_TDJSON_PATH` 可覆盖 `tdjson.dll` 路径。
 
 ## 界面结构
 
 - 侧边栏按「概览 / 资源 / 自动化 / 系统」分组，对应架构第 4 章的 12 个业务模块。
 - 运行概览：线路状态（账号隔离模型）、关键指标、实时事件流、阶段进度。
+- 账号管理：手机号 → 验证码 → 二步验证密码的登录对话框，登录状态与事件实时更新。
 - 其余模块在数据接入前展示模块范围与阶段，不做空白页。
 - 视觉主题为「电报交换台」：深孔雀色工作台、IBM Plex 字体、橙色信号点；主题变量集中在 `src/styles/index.css`。
 
@@ -141,7 +144,7 @@ cargo fmt --all
 
 ## 后续步骤
 
-1. 阶段 2：`rtdlib` 接入、TDLib 参数与授权流程、多账号客户端、更新接收循环、会话与消息监听。
+1. 阶段 2 剩余：会话列表与消息管理界面、账号会话重启后恢复、二维码/邮箱登录扩展。
 2. 阶段 3：会话、联系人、频道与消息管理页面接入真实数据。
 3. 阶段 4：转发执行器、失败重试、持久化去重与转发日志。
 4. 阶段 5：调度器装配、事件监控、日志检索与统计。

@@ -9,6 +9,7 @@ mod error;
 mod forwarding;
 mod messages;
 mod rules;
+mod sessions;
 mod tasks;
 
 pub use accounts::AccountService;
@@ -17,4 +18,5 @@ pub use error::AppError;
 pub use forwarding::ForwardService;
 pub use messages::MessageService;
 pub use rules::RuleService;
+pub use sessions::{LoginManager, TelegramSettings};
 pub use tasks::TaskService;

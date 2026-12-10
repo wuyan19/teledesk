@@ -28,4 +28,10 @@ pub enum AppError {
     /// 定时任务不存在。
     #[error("定时任务不存在: {0}")]
     TaskNotFound(TaskId),
+    /// 未配置 Telegram API 参数。
+    #[error("未配置 Telegram API ID / API Hash，无法登录")]
+    TelegramNotConfigured,
+    /// 账号会话不存在或已结束。
+    #[error("账号会话不存在或已结束: {0}")]
+    SessionNotFound(AccountId),
 }

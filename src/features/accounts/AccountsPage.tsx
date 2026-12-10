@@ -1,5 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
-import { Inbox, RefreshCw } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Inbox, LogOut, RefreshCw } from "lucide-react";
+import { useState } from "react";
 
 import { Badge } from "../../components/common/Badge";
 import { Button } from "../../components/common/Button";
@@ -12,13 +13,37 @@ import {
   formatDateTime,
 } from "../../lib/format";
 import { cn } from "../../lib/utils";
+import { LoginDialog } from "./LoginDialog";
 
 export function AccountsPage() {
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+
   const accountsQuery = useQuery({
     queryKey: ["accounts"],
     queryFn: api.listAccounts,
   });
+  const settingsQuery = useQuery({
+    queryKey: ["app-settings"],
+    queryFn: api.appSettings,
+  });
   const accounts = accountsQuery.data ?? [];
+
+  const logoutMutation = useMutation({
+    mutationFn: (accountId: string) => api.logout(accountId),
+    onSuccess: () => {
+      setActionError(null);
+      void queryClient.invalidateQueries({ queryKey: ["accounts"] });
+    },
+    onError: (error) => {
+      setActionError(
+        error instanceof Error ? error.message : "退出登录失败，请重试",
+      );
+    },
+  });
+
+  const telegramConfigured = settingsQuery.data?.telegramConfigured ?? false;
 
   return (
     <div className="mx-auto max-w-5xl">
@@ -27,11 +52,23 @@ export function AccountsPage() {
         title="账号管理"
         description="每个 Telegram 账号使用独立 TDLib 客户端与数据目录，授权信息与业务数据隔离。"
         actions={
-          <Button size="sm" disabled>
-            添加账号 · 阶段 2
+          <Button size="sm" onClick={() => setLoginOpen(true)}>
+            添加账号
           </Button>
         }
       />
+
+      {settingsQuery.data && !telegramConfigured ? (
+        <p className="mt-3 rounded-lg border border-warn/30 bg-warn/5 px-4 py-3 text-[12px] leading-relaxed text-warn">
+          未配置 Telegram API ID / API Hash。请先在应用配置文件中填写，再尝试登录。
+        </p>
+      ) : null}
+
+      {actionError ? (
+        <p className="mt-3 rounded-lg border border-err/30 bg-err/5 px-4 py-3 text-[12px] leading-relaxed text-err">
+          {actionError}
+        </p>
+      ) : null}
 
       <Card className="mt-6 overflow-hidden">
         <header className="flex items-center justify-between border-b border-line px-5 py-4">
@@ -70,9 +107,17 @@ export function AccountsPage() {
             <Inbox className="h-6 w-6 text-muted/50" strokeWidth={1.5} />
             <p className="text-[13px] text-muted">尚未添加 Telegram 账号</p>
             <p className="max-w-sm text-[11px] leading-relaxed text-muted/70">
-              账号授权依赖 TDLib 登录流程，将在阶段 2 与 rtdlib 一起接入。TDLib
-              原生库已随应用分发。
+              使用手机号与 Telegram 验证码登录；每个账号拥有独立的 TDLib
+              数据库与文件目录，敏感凭据不会写入日志。
             </p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-2"
+              onClick={() => setLoginOpen(true)}
+            >
+              添加第一个账号
+            </Button>
           </div>
         ) : (
           <table className="w-full text-left text-[12px]">
@@ -82,7 +127,8 @@ export function AccountsPage() {
                 <th className="px-4 py-3 font-normal">状态</th>
                 <th className="px-4 py-3 font-normal">授权</th>
                 <th className="px-4 py-3 font-normal">手机号</th>
-                <th className="px-5 py-3 font-normal">最近更新</th>
+                <th className="px-4 py-3 font-normal">最近更新</th>
+                <th className="px-5 py-3 text-right font-normal">操作</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -114,8 +160,21 @@ export function AccountsPage() {
                   <td className="px-4 py-3 font-mono text-[11px] text-muted">
                     {account.phone}
                   </td>
-                  <td className="px-5 py-3 font-mono text-[10px] text-muted">
+                  <td className="px-4 py-3 font-mono text-[10px] text-muted">
                     {formatDateTime(account.updatedAt)}
+                  </td>
+                  <td className="px-5 py-3 text-right">
+                    {account.authorized ? (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => logoutMutation.mutate(account.id)}
+                        disabled={logoutMutation.isPending}
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        退出登录
+                      </Button>
+                    ) : null}
                   </td>
                 </tr>
               ))}
@@ -123,6 +182,15 @@ export function AccountsPage() {
           </table>
         )}
       </Card>
+
+      <LoginDialog
+        open={loginOpen}
+        telegramConfigured={telegramConfigured}
+        onClose={() => {
+          setLoginOpen(false);
+          void queryClient.invalidateQueries({ queryKey: ["accounts"] });
+        }}
+      />
     </div>
   );
 }

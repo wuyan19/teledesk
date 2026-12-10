@@ -25,6 +25,8 @@ pub enum AuthorizationState {
     Ready,
     /// 正在退出登录。
     LoggingOut,
+    /// 当前版本未处理的授权状态（例如邮件、注册、扫码等）。
+    Unsupported,
 }
 
 /// 单个账号的 Telegram 客户端抽象。

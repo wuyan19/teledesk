@@ -1,6 +1,6 @@
 import { Badge } from "../../../components/common/Badge";
 
-type PhaseState = "done" | "next" | "later";
+type PhaseState = "done" | "active" | "next" | "later";
 
 const phases: {
   name: string;
@@ -14,8 +14,8 @@ const phases: {
   },
   {
     name: "阶段 2 · Telegram 核心",
-    state: "next",
-    note: "rtdlib 接入、账号授权、更新接收",
+    state: "active",
+    note: "TDLib 动态加载、手机号登录、消息监听",
   },
   {
     name: "阶段 3 · 通用管理",
@@ -29,8 +29,12 @@ const phases: {
   },
 ];
 
-const stateMeta: Record<PhaseState, { label: string; tone: "ok" | "signal" | "neutral" }> = {
+const stateMeta: Record<
+  PhaseState,
+  { label: string; tone: "ok" | "petrol" | "signal" | "neutral" }
+> = {
   done: { label: "已完成", tone: "ok" },
+  active: { label: "进行中", tone: "petrol" },
   next: { label: "下一步", tone: "signal" },
   later: { label: "待开始", tone: "neutral" },
 };

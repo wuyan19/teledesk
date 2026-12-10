@@ -4,13 +4,19 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish = false
-description = "Telegram 集成层：隔离 TDLib / rtdlib 的抽象边界"
+description = "Telegram 集成层：动态加载 tdjson，隔离 TDLib 协议与业务"
 
 [dependencies]
 async-trait.workspace = true
+libloading.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 teledesk-domain.workspace = true
 thiserror.workspace = true
+time.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true
 
 [lints]
 workspace = true

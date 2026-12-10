@@ -1,4 +1,4 @@
-//! Telegram 错误。适配层需将 TDLib 错误统一映射到这里，不向业务层泄漏原始类型。
+//! Telegram 错误。适配层把 TDLib 错误统一映射到这里，不向业务层泄漏原始类型。
 
 use thiserror::Error;
 
@@ -19,9 +19,15 @@ pub enum TelegramError {
     /// 未完成授权。
     #[error("Telegram 授权未完成: {0}")]
     Unauthorized(String),
+    /// TDLib 请求超时。
+    #[error("TDLib 请求超时")]
+    Timeout,
     /// 原生库加载或调用失败。
     #[error("TDLib 原生库不可用: {0}")]
     NativeLibrary(String),
+    /// TDLib 返回了无法解析的数据。
+    #[error("TDLib 协议错误: {0}")]
+    Protocol(String),
     /// 当前实现不支持该操作。
     #[error("暂不支持的操作: {0}")]
     Unsupported(&'static str),

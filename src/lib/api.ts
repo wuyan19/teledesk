@@ -43,4 +43,27 @@ export const api = {
     }
     return invokeCommand<Account[]>("list_accounts");
   },
+
+  async getAccount(accountId: string): Promise<Account> {
+    return invokeCommand<Account>("get_account", { accountId });
+  },
+
+  async startLogin(phone: string): Promise<Account> {
+    if (!isTauriRuntime()) {
+      throw new Error("账号登录仅在桌面应用中可用");
+    }
+    return invokeCommand<Account>("account_login_start", { phone });
+  },
+
+  async submitLoginCode(accountId: string, code: string): Promise<void> {
+    await invokeCommand("account_login_code", { accountId, code });
+  },
+
+  async submitLoginPassword(accountId: string, password: string): Promise<void> {
+    await invokeCommand("account_login_password", { accountId, password });
+  },
+
+  async logout(accountId: string): Promise<void> {
+    await invokeCommand("account_logout", { accountId });
+  },
 };

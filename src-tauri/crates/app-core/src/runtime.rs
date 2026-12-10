@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use teledesk_application::{LoginManager, TelegramSettings};
 use teledesk_domain::DomainEvent;
 use teledesk_event_bus::EventBus;
 use teledesk_forwarding::ForwardPlanner;
@@ -45,6 +46,20 @@ impl App {
         let planner = Arc::new(ForwardPlanner::new());
         let services = Services::build(&storage, &events, &clients, &planner);
 
+        let sessions = Arc::new(LoginManager::new(
+            Arc::new(storage.accounts()),
+            Arc::new(storage.messages()),
+            Arc::clone(&events),
+            TelegramSettings {
+                api_id: config.telegram.api_id,
+                api_hash: config.telegram.api_hash.clone(),
+                tdlib_root: config.tdlib_root(&paths),
+            },
+        ));
+        if let Err(error) = sessions.restore_offline().await {
+            tracing::warn!(%error, "恢复账号离线状态失败");
+        }
+
         let context = AppContext {
             config,
             paths,
@@ -52,6 +67,7 @@ impl App {
             storage: Arc::new(storage),
             clients,
             scheduler,
+            sessions,
             services,
         };
 
@@ -85,6 +101,7 @@ impl App {
                 tracing::warn!(%account_id, %error, "关闭 Telegram Client 失败");
             }
         }
+        self.context.sessions.close_all().await;
 
         self.context
             .events

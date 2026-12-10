@@ -48,6 +48,7 @@ impl App {
 
         let sessions = Arc::new(LoginManager::new(
             Arc::new(storage.accounts()),
+            Arc::new(storage.chats()),
             Arc::new(storage.messages()),
             Arc::clone(&events),
             TelegramSettings {

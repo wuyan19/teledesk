@@ -40,6 +40,52 @@ export interface AppSettings {
   tdlibVersion: string;
 }
 
+export type ChatKind =
+  | "private"
+  | "group"
+  | "supergroup"
+  | "channel"
+  | "bot"
+  | "unknown";
+
+export interface Chat {
+  id: number;
+  accountId: string;
+  kind: ChatKind;
+  rawKind: string;
+  title: string;
+  username: string | null;
+  unreadCount: number;
+  pinned: boolean;
+  archived: boolean;
+  updatedAt: string;
+}
+
+export type MessageKind =
+  | "text"
+  | "photo"
+  | "video"
+  | "file"
+  | "audio"
+  | "voice"
+  | "animation"
+  | "sticker"
+  | "contact"
+  | "location"
+  | "poll"
+  | "service"
+  | "other";
+
+export interface Message {
+  id: number;
+  chatId: number;
+  accountId: string;
+  senderId: number | null;
+  kind: MessageKind;
+  text: string | null;
+  sentAt: string;
+}
+
 export interface EventEnvelope {
   eventId: string;
   eventType: string;

@@ -25,8 +25,10 @@ pub struct ForwardMapping {
     /// 过滤条件。
     pub filters: ForwardFilters,
     /// 创建时间。
+    #[serde(with = "crate::timestamp")]
     pub created_at: OffsetDateTime,
     /// 最近更新时间。
+    #[serde(with = "crate::timestamp")]
     pub updated_at: OffsetDateTime,
 }
 
@@ -90,6 +92,7 @@ pub struct ForwardLog {
     /// 失败原因。
     pub error: Option<String>,
     /// 尝试时间。
+    #[serde(with = "crate::timestamp")]
     pub attempted_at: OffsetDateTime,
 }
 

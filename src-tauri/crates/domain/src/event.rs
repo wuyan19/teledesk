@@ -21,6 +21,7 @@ pub struct EventEnvelope {
     /// 负载 schema 版本。
     pub version: u32,
     /// 事件发生时间。
+    #[serde(with = "crate::timestamp")]
     pub timestamp: OffsetDateTime,
     /// 相关账号；系统级事件为空。
     pub account_id: Option<AccountId>,

@@ -26,8 +26,10 @@ pub struct Account {
     /// 是否已获得 Telegram 授权。
     pub authorized: bool,
     /// 创建时间。
+    #[serde(with = "crate::timestamp")]
     pub created_at: OffsetDateTime,
     /// 最近更新时间。
+    #[serde(with = "crate::timestamp")]
     pub updated_at: OffsetDateTime,
 }
 

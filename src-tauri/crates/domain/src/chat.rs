@@ -28,6 +28,7 @@ pub struct Chat {
     /// 是否归档。
     pub archived: bool,
     /// 最近更新时间。
+    #[serde(with = "crate::timestamp")]
     pub updated_at: OffsetDateTime,
 }
 

@@ -23,8 +23,10 @@ pub struct AutomationRule {
     /// 命中后执行的动作。
     pub actions: Vec<Action>,
     /// 创建时间。
+    #[serde(with = "crate::timestamp")]
     pub created_at: OffsetDateTime,
     /// 最近更新时间。
+    #[serde(with = "crate::timestamp")]
     pub updated_at: OffsetDateTime,
 }
 
@@ -121,5 +123,6 @@ pub struct RuleExecution {
     /// 是否命中。
     pub matched: bool,
     /// 触发时间。
+    #[serde(with = "crate::timestamp")]
     pub triggered_at: OffsetDateTime,
 }

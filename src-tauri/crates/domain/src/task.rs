@@ -21,12 +21,16 @@ pub struct ScheduledTask {
     /// 任务状态。
     pub status: TaskStatus,
     /// 最近执行时间。
+    #[serde(default, with = "crate::timestamp::option")]
     pub last_run_at: Option<OffsetDateTime>,
     /// 下次执行时间。
+    #[serde(default, with = "crate::timestamp::option")]
     pub next_run_at: Option<OffsetDateTime>,
     /// 创建时间。
+    #[serde(with = "crate::timestamp")]
     pub created_at: OffsetDateTime,
     /// 最近更新时间。
+    #[serde(with = "crate::timestamp")]
     pub updated_at: OffsetDateTime,
 }
 
@@ -86,8 +90,10 @@ pub struct TaskExecution {
     /// 所属任务。
     pub task_id: TaskId,
     /// 开始时间。
+    #[serde(with = "crate::timestamp")]
     pub started_at: OffsetDateTime,
     /// 结束时间。
+    #[serde(default, with = "crate::timestamp::option")]
     pub finished_at: Option<OffsetDateTime>,
     /// 执行状态。
     pub status: ExecutionStatus,

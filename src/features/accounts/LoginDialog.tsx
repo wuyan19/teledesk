@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import { Button } from "../../components/common/Button";
 import { api } from "../../lib/api";
-import { accountStatusLabels } from "../../lib/format";
+import { accountStatusLabels, errorMessage } from "../../lib/format";
 import { cn } from "../../lib/utils";
 
 interface LoginDialogProps {
@@ -15,16 +15,6 @@ interface LoginDialogProps {
 
 const inputStyles =
   "mt-2 h-10 w-full rounded-md border border-line bg-paper px-3 font-mono text-[13px] text-ink outline-none transition-colors placeholder:text-muted/50 focus:border-petrol";
-
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  if (typeof error === "string") {
-    return error;
-  }
-  return "操作失败，请重试";
-}
 
 /** 手机号 → 验证码 → 二步验证密码的登录流程。 */
 export function LoginDialog({ open, onClose, telegramConfigured }: LoginDialogProps) {

@@ -17,6 +17,7 @@ async fn refuses_login_without_api_credentials() {
 
     let manager = LoginManager::new(
         Arc::new(storage.accounts()),
+        Arc::new(storage.chats()),
         Arc::new(storage.messages()),
         Arc::new(EventBus::new(8)),
         TelegramSettings {

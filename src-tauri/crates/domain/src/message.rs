@@ -22,6 +22,7 @@ pub struct Message {
     /// 文本内容；媒体消息可能为空。
     pub text: Option<String>,
     /// 发送时间。
+    #[serde(with = "crate::timestamp")]
     pub sent_at: OffsetDateTime,
 }
 
@@ -47,6 +48,32 @@ impl Message {
             text,
             sent_at,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use time::OffsetDateTime;
+
+    use super::*;
+
+    #[test]
+    fn serializes_timestamp_as_rfc3339() {
+        let message = Message::new(
+            MessageId(1),
+            ChatId(-100),
+            AccountId::new(),
+            Some(UserId(42)),
+            MessageKind::Text,
+            Some("hello".to_owned()),
+            OffsetDateTime::from_unix_timestamp(1_700_000_000).expect("时间应合法"),
+        );
+
+        let json = serde_json::to_value(&message).expect("消息应可序列化");
+        assert_eq!(json["sentAt"], "2023-11-14T22:13:20Z");
+
+        let decoded: Message = serde_json::from_value(json).expect("消息应可反序列化");
+        assert_eq!(decoded, message);
     }
 }
 

@@ -10,6 +10,7 @@ import { api } from "../../lib/api";
 import {
   accountStatusLabels,
   accountStatusTones,
+  errorMessage,
   formatDateTime,
 } from "../../lib/format";
 import { cn } from "../../lib/utils";
@@ -37,9 +38,7 @@ export function AccountsPage() {
       void queryClient.invalidateQueries({ queryKey: ["accounts"] });
     },
     onError: (error) => {
-      setActionError(
-        error instanceof Error ? error.message : "退出登录失败，请重试",
-      );
+      setActionError(errorMessage(error));
     },
   });
 
@@ -98,9 +97,7 @@ export function AccountsPage() {
         {accountsQuery.isError ? (
           <div className="px-5 py-6 text-[12px] text-err">
             无法读取账号列表：
-            {accountsQuery.error instanceof Error
-              ? accountsQuery.error.message
-              : "未知错误"}
+            {errorMessage(accountsQuery.error)}
           </div>
         ) : accounts.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 px-6 py-16 text-center">

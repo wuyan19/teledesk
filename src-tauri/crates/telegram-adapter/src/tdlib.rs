@@ -11,7 +11,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use teledesk_domain::{AccountId, ChatId, Message, MessageId, MessageKind, UserId};
+use teledesk_domain::{AccountId, Chat, ChatId, ChatKind, Message, MessageId, MessageKind, UserId};
 use time::OffsetDateTime;
 use tokio::sync::{broadcast, oneshot};
 use tracing::{debug, warn};
@@ -256,6 +256,64 @@ impl TdlibClient {
         })
     }
 
+    /// 读取主会话列表及其基本信息。
+    pub async fn get_chats(&self, limit: u32) -> Result<Vec<Chat>, TelegramError> {
+        let response = self
+            .request(json!({
+                "@type": "getChats",
+                "chat_list": null,
+                "limit": i64::from(limit.clamp(1, 200)),
+            }))
+            .await?;
+        let chat_ids = response
+            .get("chat_ids")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+
+        let mut chats = Vec::with_capacity(chat_ids.len());
+        for chat_id in chat_ids {
+            let Some(chat_id) = chat_id.as_i64() else {
+                continue;
+            };
+            let chat = self
+                .request(json!({"@type": "getChat", "chat_id": chat_id}))
+                .await?;
+            if let Some(chat) = parse_chat(&chat, self.config.account_id) {
+                chats.push(chat);
+            }
+        }
+        Ok(chats)
+    }
+
+    /// 读取会话最近的历史消息（TDLib 顺序为从新到旧）。
+    pub async fn get_chat_history(
+        &self,
+        chat_id: ChatId,
+        limit: u32,
+    ) -> Result<Vec<Message>, TelegramError> {
+        let response = self
+            .request(json!({
+                "@type": "getChatHistory",
+                "chat_id": chat_id.0,
+                "from_message_id": 0,
+                "offset": 0,
+                "limit": i64::from(limit.clamp(1, 100)),
+                "only_local": false,
+            }))
+            .await?;
+        let messages = response
+            .get("messages")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+
+        Ok(messages
+            .iter()
+            .filter_map(|message| parse_message(message, self.config.account_id))
+            .collect())
+    }
+
     /// 关闭客户端：先让 TDLib 落盘，再停止接收线程并销毁句柄。
     pub async fn close(&self) {
         let _ = self
@@ -447,6 +505,71 @@ fn code_delivery_label(code_type: &str) -> &'static str {
     }
 }
 
+fn parse_chat(chat: &Value, account_id: AccountId) -> Option<Chat> {
+    let id = chat.get("id").and_then(Value::as_i64)?;
+    let chat_type = chat.get("type")?;
+    let raw_kind = chat_type.get("@type").and_then(Value::as_str)?;
+
+    let kind = match raw_kind {
+        "chatTypePrivate" | "chatTypeSecret" => ChatKind::Private,
+        "chatTypeBasicGroup" => ChatKind::Group,
+        "chatTypeSupergroup" => {
+            if chat_type
+                .get("is_channel")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
+                ChatKind::Channel
+            } else {
+                ChatKind::Supergroup
+            }
+        }
+        _ => ChatKind::Unknown,
+    };
+
+    let unread_count = chat
+        .get("unread_count")
+        .and_then(Value::as_i64)
+        .and_then(|count| u32::try_from(count).ok())
+        .unwrap_or_default();
+    let pinned = chat
+        .get("is_pinned")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let archived = chat
+        .get("chat_lists")
+        .and_then(Value::as_array)
+        .map(|lists| {
+            lists
+                .iter()
+                .any(|list| list.get("@type").and_then(Value::as_str) == Some("chatListArchive"))
+        })
+        .unwrap_or(false);
+    let updated_at = chat
+        .get("last_message")
+        .and_then(|message| message.get("date"))
+        .and_then(Value::as_i64)
+        .and_then(|date| OffsetDateTime::from_unix_timestamp(date).ok())
+        .unwrap_or_else(OffsetDateTime::now_utc);
+
+    Some(Chat {
+        id: ChatId(id),
+        account_id,
+        kind,
+        raw_kind: raw_kind.to_owned(),
+        title: chat
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or("未命名会话")
+            .to_owned(),
+        username: None,
+        unread_count,
+        pinned,
+        archived,
+        updated_at,
+    })
+}
+
 fn parse_message(message: &Value, account_id: AccountId) -> Option<Message> {
     let id = message.get("id").and_then(Value::as_i64)?;
     let chat_id = message.get("chat_id").and_then(Value::as_i64)?;
@@ -537,6 +660,39 @@ mod tests {
 
         assert_eq!(parsed, AuthorizationState::WaitPassword);
         assert_eq!(hint.as_deref(), Some("生日"));
+    }
+
+    #[test]
+    fn maps_chat_kinds_and_flags() {
+        let channel = json!({
+            "id": -1001234567890_i64,
+            "type": {
+                "@type": "chatTypeSupergroup",
+                "supergroup_id": 1234567890_i64,
+                "is_channel": true
+            },
+            "title": "技术频道",
+            "unread_count": 5,
+            "is_pinned": true,
+            "chat_lists": [{ "@type": "chatListArchive" }],
+            "last_message": { "date": 1_700_000_000 }
+        });
+        let chat = parse_chat(&channel, account()).expect("频道应可解析");
+        assert_eq!(chat.kind, ChatKind::Channel);
+        assert_eq!(chat.raw_kind, "chatTypeSupergroup");
+        assert!(chat.archived);
+        assert!(chat.pinned);
+        assert_eq!(chat.unread_count, 5);
+
+        let private = json!({
+            "id": 42,
+            "type": { "@type": "chatTypePrivate", "user_id": 99 },
+            "title": "好友",
+            "chat_lists": [{ "@type": "chatListMain" }]
+        });
+        let chat = parse_chat(&private, account()).expect("私聊应可解析");
+        assert_eq!(chat.kind, ChatKind::Private);
+        assert!(!chat.archived);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import type { AccountStatus } from "../types/api";
+import type { AccountStatus, ChatKind, MessageKind } from "../types/api";
 
 export const accountStatusLabels: Record<AccountStatus, string> = {
   offline: "离线",
@@ -18,6 +18,47 @@ export const accountStatusTones: Record<AccountStatus, string> = {
   online: "text-ok",
   logging_out: "text-warn",
   failed: "text-err",
+};
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  if (typeof error === "string") {
+    return error;
+  }
+  if (typeof error === "object" && error !== null) {
+    const candidate = error as { message?: unknown };
+    if (typeof candidate.message === "string" && candidate.message) {
+      return candidate.message;
+    }
+  }
+  return "操作失败，请重试";
+}
+
+export const chatKindLabels: Record<ChatKind, string> = {
+  private: "私聊",
+  group: "群组",
+  supergroup: "超级群组",
+  channel: "频道",
+  bot: "机器人",
+  unknown: "未知",
+};
+
+export const messageKindLabels: Record<MessageKind, string> = {
+  text: "文本",
+  photo: "图片",
+  video: "视频",
+  file: "文件",
+  audio: "音频",
+  voice: "语音",
+  animation: "动画",
+  sticker: "贴纸",
+  contact: "联系人",
+  location: "位置",
+  poll: "投票",
+  service: "服务消息",
+  other: "其他",
 };
 
 const eventLabels: Record<string, string> = {

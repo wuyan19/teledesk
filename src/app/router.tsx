@@ -2,13 +2,16 @@ import { createHashRouter } from "react-router-dom";
 
 import { AppShell } from "../components/layout/AppShell";
 import { AccountsPage } from "../features/accounts/AccountsPage";
+import { ChatsPage } from "../features/chats/ChatsPage";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
 import { ModulePage } from "../features/placeholder/ModulePage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { modules } from "../lib/navigation";
 
+const implemented = new Set(["dashboard", "accounts", "chats", "settings"]);
+
 const placeholderRoutes = modules
-  .filter((module) => !["dashboard", "accounts", "settings"].includes(module.key))
+  .filter((module) => !implemented.has(module.key))
   .map((module) => ({
     path: module.path.replace(/^\//, ""),
     element: <ModulePage module={module} />,
@@ -21,6 +24,7 @@ export const router = createHashRouter([
     children: [
       { index: true, element: <DashboardPage /> },
       { path: "accounts", element: <AccountsPage /> },
+      { path: "chats", element: <ChatsPage /> },
       { path: "settings", element: <SettingsPage /> },
       ...placeholderRoutes,
     ],

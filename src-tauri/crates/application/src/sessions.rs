@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use teledesk_domain::{
-    Account, AccountId, AccountRepository, AccountStatus, DomainError, DomainEvent,
-    MessageRepository,
+    Account, AccountId, AccountRepository, AccountStatus, Chat, ChatId, ChatRepository,
+    DomainError, DomainEvent, Message, MessageRepository,
 };
 use teledesk_event_bus::EventBus;
 use teledesk_telegram_adapter::{
@@ -49,6 +49,7 @@ struct ActiveSession {
 /// 业务层不直接接触 TDLib 协议。
 pub struct LoginManager {
     accounts: Arc<dyn AccountRepository>,
+    chats: Arc<dyn ChatRepository>,
     messages: Arc<dyn MessageRepository>,
     events: Arc<EventBus>,
     settings: TelegramSettings,
@@ -60,12 +61,14 @@ impl LoginManager {
     #[must_use]
     pub fn new(
         accounts: Arc<dyn AccountRepository>,
+        chats: Arc<dyn ChatRepository>,
         messages: Arc<dyn MessageRepository>,
         events: Arc<EventBus>,
         settings: TelegramSettings,
     ) -> Self {
         Self {
             accounts,
+            chats,
             messages,
             events,
             settings,
@@ -147,6 +150,36 @@ impl LoginManager {
             .insert(account.id, ActiveSession { client, driver });
 
         Ok(account)
+    }
+
+    /// 从 Telegram 同步会话列表并写入本地缓存。
+    pub async fn sync_chats(
+        &self,
+        account_id: AccountId,
+        limit: u32,
+    ) -> Result<Vec<Chat>, AppError> {
+        let chats = self.client(account_id)?.get_chats(limit).await?;
+        for chat in &chats {
+            self.chats.upsert(chat).await?;
+        }
+        Ok(chats)
+    }
+
+    /// 从 Telegram 拉取会话历史并写入本地索引。
+    pub async fn sync_history(
+        &self,
+        account_id: AccountId,
+        chat_id: ChatId,
+        limit: u32,
+    ) -> Result<Vec<Message>, AppError> {
+        let messages = self
+            .client(account_id)?
+            .get_chat_history(chat_id, limit)
+            .await?;
+        for message in &messages {
+            self.messages.append(message).await?;
+        }
+        Ok(messages)
     }
 
     /// 提交登录验证码。

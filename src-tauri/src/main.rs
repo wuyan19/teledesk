@@ -48,6 +48,8 @@ fn main() -> Result<()> {
             commands::accounts::account_logout,
             commands::chats::list_chats,
             commands::chats::list_messages,
+            commands::chats::chat_sync,
+            commands::chats::message_sync,
             commands::forwarding::list_forward_mappings,
             commands::rules::list_rules,
             commands::tasks::list_tasks,

@@ -33,3 +33,34 @@ pub async fn list_messages(
         .list(account_id, ChatId(chat_id), limit.unwrap_or(50))
         .await?)
 }
+
+/// 从 Telegram 同步会话列表。
+#[tauri::command]
+pub async fn chat_sync(
+    app: State<'_, App>,
+    account_id: String,
+    limit: Option<u32>,
+) -> Result<Vec<Chat>, CommandError> {
+    let account_id = AccountId(parse_uuid(&account_id, "accountId")?);
+    Ok(app
+        .context()
+        .sessions
+        .sync_chats(account_id, limit.unwrap_or(50))
+        .await?)
+}
+
+/// 从 Telegram 拉取会话历史并写入本地索引。
+#[tauri::command]
+pub async fn message_sync(
+    app: State<'_, App>,
+    account_id: String,
+    chat_id: i64,
+    limit: Option<u32>,
+) -> Result<Vec<Message>, CommandError> {
+    let account_id = AccountId(parse_uuid(&account_id, "accountId")?);
+    Ok(app
+        .context()
+        .sessions
+        .sync_history(account_id, ChatId(chat_id), limit.unwrap_or(50))
+        .await?)
+}

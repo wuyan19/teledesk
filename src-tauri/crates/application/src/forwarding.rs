@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use teledesk_domain::{
     AccountId, ChatId, DomainError, DomainEvent, ForwardFilters, ForwardLog, ForwardMapping,
-    ForwardReplacement, ForwardRepository, ForwardStatus, ForwardStrategy, MappingId,
-    MappingStatus, Message, MessageKind,
+    ForwardRepository, ForwardStatus, ForwardStrategy, MappingId, MappingStatus, Message,
+    MessageId, MessageKind, apply_replacements,
 };
 use teledesk_event_bus::EventBus;
 use teledesk_forwarding::{ForwardPlan, ForwardPlanner};
@@ -21,6 +21,10 @@ use crate::AppError;
 const MAX_ATTEMPTS: u32 = 3;
 /// 第 `attempt` 次失败后的等待时间；随尝试次数线性增长。
 const RETRY_DELAY: Duration = Duration::from_millis(800);
+/// 转发后编辑文字/说明的重试次数；新消息可能还没同步到服务端。
+const EDIT_ATTEMPTS: u32 = 3;
+/// 编辑重试的基础等待时间。
+const EDIT_RETRY_DELAY: Duration = Duration::from_millis(400);
 
 /// 消息转发服务。
 pub struct ForwardService {
@@ -263,13 +267,14 @@ impl ForwardService {
         let mut last_error = String::new();
         for attempt in 1..=MAX_ATTEMPTS {
             match send_once(&client, messages, plan, target_chat_id).await {
-                Ok(()) => {
+                Ok(warnings) => {
+                    let note = warnings.join("；");
                     self.record(
                         plan,
                         target_chat_id,
                         ForwardStatus::Succeeded,
                         attempt,
-                        None,
+                        (!note.is_empty()).then_some(note.as_str()),
                     )
                     .await;
                     if let Err(error) =
@@ -356,55 +361,108 @@ impl ForwardService {
 }
 
 /// 执行一次投递（不重试）。
+///
+/// 先整组转发（保留相册与媒体），再对转发出来的消息逐条编辑文本或说明文字，
+/// 从而在保持相册分组的前提下完成内容替换。编辑失败不回滚转发，只返回告警。
 async fn send_once(
     client: &TdlibClient,
     messages: &[Message],
     plan: &ForwardPlan,
     target_chat_id: ChatId,
-) -> Result<(), AppError> {
-    match plan.strategy {
-        ForwardStrategy::Native => {
-            client
-                .forward_messages(
-                    target_chat_id,
-                    plan.source_chat_id,
-                    &plan.message_ids,
-                    false,
-                )
-                .await?;
-        }
-        ForwardStrategy::Copy => {
-            // 文本替换只能作用于单条纯文本消息；相册必须整组复制转发，
-            // 否则会丢失媒体或把说明文字单独发成一条。
-            if let [message] = messages
-                && !plan.replacements.is_empty()
-                && message.kind == MessageKind::Text
-            {
-                let original = message.text.as_deref().unwrap_or_default();
-                let replaced = apply_replacements(original, &plan.replacements);
-                if !replaced.trim().is_empty() {
-                    client.send_text_message(target_chat_id, &replaced).await?;
-                    return Ok(());
-                }
-            }
-            client
-                .forward_messages(target_chat_id, plan.source_chat_id, &plan.message_ids, true)
-                .await?;
-        }
-    }
-    Ok(())
-}
+) -> Result<Vec<String>, AppError> {
+    let send_copy = plan.strategy == ForwardStrategy::Copy;
+    let forwarded = client
+        .forward_messages(
+            target_chat_id,
+            plan.source_chat_id,
+            &plan.message_ids,
+            send_copy,
+        )
+        .await?;
 
-/// 按顺序应用文本替换。
-fn apply_replacements(text: &str, replacements: &[ForwardReplacement]) -> String {
-    let mut result = text.to_owned();
-    for replacement in replacements {
-        if replacement.from.is_empty() {
+    if plan.replacements.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut warnings = Vec::new();
+    for (index, source) in messages.iter().enumerate() {
+        let Some(target_message) = forwarded.get(index).and_then(Option::as_ref) else {
+            continue;
+        };
+        let Some(original) = source.text.as_deref().filter(|text| !text.is_empty()) else {
+            continue;
+        };
+
+        let replaced = apply_replacements(original, &plan.replacements);
+        if replaced == original || replaced.trim().is_empty() {
             continue;
         }
-        result = result.replace(&replacement.from, &replacement.to);
+
+        if source.kind != MessageKind::Text && !supports_caption(source.kind) {
+            continue;
+        }
+
+        if let Err(error) = edit_target(
+            client,
+            target_chat_id,
+            target_message.id,
+            source.kind,
+            &replaced,
+        )
+        .await
+        {
+            tracing::warn!(
+                mapping_id = %plan.mapping_id,
+                source_message_id = source.id.0,
+                target_message_id = target_message.id.0,
+                %error,
+                "转发后替换文字失败"
+            );
+            warnings.push(format!("消息 #{} 文字替换失败: {error}", source.id.0));
+        }
     }
-    result
+
+    Ok(warnings)
+}
+
+/// 编辑目标消息的文本或说明文字；新消息可能短暂不可编辑，做有限重试。
+async fn edit_target(
+    client: &TdlibClient,
+    chat_id: ChatId,
+    message_id: MessageId,
+    kind: MessageKind,
+    text: &str,
+) -> Result<(), String> {
+    let mut last_error = String::new();
+    for attempt in 1..=EDIT_ATTEMPTS {
+        let result = if kind == MessageKind::Text {
+            client.edit_message_text(chat_id, message_id, text).await
+        } else {
+            client.edit_message_caption(chat_id, message_id, text).await
+        };
+        match result {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                last_error = error.to_string();
+                if attempt < EDIT_ATTEMPTS {
+                    tokio::time::sleep(EDIT_RETRY_DELAY * attempt).await;
+                }
+            }
+        }
+    }
+    Err(last_error)
+}
+
+/// 媒体消息是否支持说明文字（caption）。
+fn supports_caption(kind: MessageKind) -> bool {
+    matches!(
+        kind,
+        MessageKind::Photo
+            | MessageKind::Video
+            | MessageKind::File
+            | MessageKind::Audio
+            | MessageKind::Animation
+    )
 }
 
 /// 校验映射配置。
@@ -431,13 +489,8 @@ fn validate_mapping(mapping: &ForwardMapping) -> Result<(), AppError> {
     {
         return Err(DomainError::Validation("关键词不能为空".to_owned()).into());
     }
-    if mapping
-        .filters
-        .replacements
-        .iter()
-        .any(|replacement| replacement.from.trim().is_empty())
-    {
-        return Err(DomainError::Validation("文本替换的被替换内容不能为空".to_owned()).into());
+    for replacement in &mapping.filters.replacements {
+        replacement.validate().map_err(DomainError::Validation)?;
     }
 
     Ok(())
@@ -445,6 +498,8 @@ fn validate_mapping(mapping: &ForwardMapping) -> Result<(), AppError> {
 
 #[cfg(test)]
 mod tests {
+    use teledesk_domain::ForwardReplacement;
+
     use super::*;
 
     #[test]
@@ -453,10 +508,12 @@ mod tests {
             ForwardReplacement {
                 from: "广告".to_owned(),
                 to: "推广".to_owned(),
+                use_regex: false,
             },
             ForwardReplacement {
                 from: "推广".to_owned(),
                 to: "活动".to_owned(),
+                use_regex: false,
             },
         ];
 
@@ -491,8 +548,15 @@ mod tests {
         mapping.filters.replacements = vec![ForwardReplacement {
             from: String::new(),
             to: "x".to_owned(),
+            use_regex: false,
         }];
         assert!(validate_mapping(&mapping).is_err(), "空替换源应被拒绝");
+        mapping.filters.replacements = vec![ForwardReplacement {
+            from: "(".to_owned(),
+            to: "x".to_owned(),
+            use_regex: true,
+        }];
+        assert!(validate_mapping(&mapping).is_err(), "非法正则应被拒绝");
         mapping.filters.replacements.clear();
         assert!(validate_mapping(&mapping).is_ok());
     }

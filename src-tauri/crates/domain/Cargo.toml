@@ -8,6 +8,7 @@ description = "领域模型、领域事件与仓储端口；不依赖任何内�
 
 [dependencies]
 async-trait.workspace = true
+regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

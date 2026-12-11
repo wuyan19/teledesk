@@ -81,7 +81,7 @@ export function ForwardLogList({ mappingId, chats }: ForwardLogListProps) {
                 <th className="px-3 py-2 font-normal">尝试</th>
                 <th className="px-3 py-2 font-normal">目标</th>
                 <th className="px-3 py-2 font-normal">消息</th>
-                <th className="px-5 py-2 font-normal">错误</th>
+                <th className="px-5 py-2 font-normal">备注 / 错误</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">

@@ -150,15 +150,13 @@ export function MappingEditor({
         keywords: splitList(keywords),
         includedSenderIds: splitIds(included),
         excludedSenderIds: splitIds(excluded),
-        replacements:
-          strategy === "copy"
-            ? replacements
-                .map((item) => ({
-                  from: item.from.trim(),
-                  to: item.to,
-                }))
-                .filter((item) => item.from)
-            : [],
+        replacements: replacements
+          .map((item) => ({
+            from: item.from.trim(),
+            to: item.to,
+            useRegex: item.useRegex,
+          }))
+          .filter((item) => item.from),
       },
     });
   };
@@ -314,19 +312,18 @@ export function MappingEditor({
           </label>
         </div>
 
-        {strategy === "copy" ? (
-          <div>
-            <div className="flex items-center justify-between">
-              <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
-                文本替换（仅纯文本消息）
-              </span>
+        <div>
+          <div className="flex items-center justify-between">
+            <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+              文本替换（文本与媒体说明）
+            </span>
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() =>
                   setReplacements((current) => [
                     ...current,
-                    { from: "", to: "" },
+                    { from: "", to: "", useRegex: false },
                   ])
                 }
               >
@@ -334,11 +331,7 @@ export function MappingEditor({
                 添加
               </Button>
             </div>
-            {replacements.length === 0 ? (
-              <p className="mt-2 text-[10px] leading-relaxed text-muted">
-                不需要替换时留空；媒体消息始终按复制转发处理。
-              </p>
-            ) : (
+            {replacements.length === 0 ? null : (
               <div className="mt-2 space-y-1.5">
                 {replacements.map((replacement, index) => (
                   <div
@@ -356,9 +349,33 @@ export function MappingEditor({
                           ),
                         )
                       }
-                      placeholder="原文"
-                      className="h-8 min-w-0 flex-1 rounded-md border border-line bg-paper px-2 text-[11px] text-ink outline-none focus:border-petrol"
+                      placeholder={
+                        replacement.useRegex
+                          ? String.raw`正则，如 \+?8613\d{9}`
+                          : "原文"
+                      }
+                      className="h-8 min-w-0 flex-1 rounded-md border border-line bg-paper px-2 font-mono text-[11px] text-ink outline-none focus:border-petrol"
                     />
+                    <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[10px] text-muted">
+                      <input
+                        type="checkbox"
+                        checked={replacement.useRegex}
+                        onChange={(event) =>
+                          setReplacements((current) =>
+                            current.map((item, itemIndex) =>
+                              itemIndex === index
+                                ? {
+                                    ...item,
+                                    useRegex: event.target.checked,
+                                  }
+                                : item,
+                            ),
+                          )
+                        }
+                        className="h-3 w-3 accent-petrol"
+                      />
+                      正则
+                    </label>
                     <span className="text-muted">→</span>
                     <input
                       value={replacement.to}
@@ -371,8 +388,10 @@ export function MappingEditor({
                           ),
                         )
                       }
-                      placeholder="替换为"
-                      className="h-8 min-w-0 flex-1 rounded-md border border-line bg-paper px-2 text-[11px] text-ink outline-none focus:border-petrol"
+                      placeholder={
+                        replacement.useRegex ? "替换（可用 $1）" : "替换为"
+                      }
+                      className="h-8 min-w-0 flex-1 rounded-md border border-line bg-paper px-2 font-mono text-[11px] text-ink outline-none focus:border-petrol"
                     />
                     <Button
                       variant="ghost"
@@ -392,8 +411,13 @@ export function MappingEditor({
                 ))}
               </div>
             )}
-          </div>
-        ) : null}
+            <p className="mt-2 text-[10px] leading-relaxed text-muted">
+              按顺序执行；正则模式使用 Rust regex 语法，替换内容可用{" "}
+              <span className="font-mono">$1</span>、
+              <span className="font-mono">${"{"}name{"}"}</span>{" "}
+              引用捕获组。相册会先整组转发，再逐条替换说明文字。
+            </p>
+        </div>
 
         {localError ?? error ? (
           <p className="text-[11px] leading-relaxed text-err">

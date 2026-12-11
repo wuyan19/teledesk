@@ -539,18 +539,87 @@ impl TdlibClient {
         source_chat_id: ChatId,
         message_ids: &[MessageId],
         send_copy: bool,
-    ) -> Result<(), TelegramError> {
+    ) -> Result<Vec<Option<Message>>, TelegramError> {
         if message_ids.is_empty() {
-            return Ok(());
+            return Ok(Vec::new());
         }
+        let response = self
+            .request(json!({
+                "@type": "forwardMessages",
+                "chat_id": target_chat_id.0,
+                "from_chat_id": source_chat_id.0,
+                "message_ids": message_ids.iter().map(|id| id.0).collect::<Vec<_>>(),
+                "options": null,
+                "send_copy": send_copy,
+                "remove_caption": false,
+            }))
+            .await?;
+
+        // TDLib 按 message_ids 的顺序返回；无法转发的项为 null，保留占位以便
+        // 调用方把源消息与目标消息一一对应。
+        Ok(response
+            .get("messages")
+            .and_then(Value::as_array)
+            .map(|messages| {
+                messages
+                    .iter()
+                    .map(|message| {
+                        if message.is_null() {
+                            None
+                        } else {
+                            parse_message(message, self.config.account_id)
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
+    /// 编辑文本消息的内容。
+    pub async fn edit_message_text(
+        &self,
+        chat_id: ChatId,
+        message_id: MessageId,
+        text: &str,
+    ) -> Result<(), TelegramError> {
         self.request(json!({
-            "@type": "forwardMessages",
-            "chat_id": target_chat_id.0,
-            "from_chat_id": source_chat_id.0,
-            "message_ids": message_ids.iter().map(|id| id.0).collect::<Vec<_>>(),
-            "options": null,
-            "send_copy": send_copy,
-            "remove_caption": false,
+            "@type": "editMessageText",
+            "chat_id": chat_id.0,
+            "message_id": message_id.0,
+            "reply_markup": null,
+            "input_message_content": {
+                "@type": "inputMessageText",
+                "text": {
+                    "@type": "formattedText",
+                    "text": text,
+                    "entities": [],
+                },
+                "link_preview_options": null,
+                "clear_draft": false,
+            },
+        }))
+        .await?;
+        Ok(())
+    }
+
+    /// 编辑媒体消息的说明文字（相册中的一项）。
+    pub async fn edit_message_caption(
+        &self,
+        chat_id: ChatId,
+        message_id: MessageId,
+        caption: &str,
+    ) -> Result<(), TelegramError> {
+        self.request(json!({
+            "@type": "editMessageCaption",
+            "chat_id": chat_id.0,
+            "message_id": message_id.0,
+            "reply_markup": null,
+            "caption": {
+                "@type": "formattedText",
+                "text": caption,
+                "entities": [],
+            },
+            "show_caption_above_media": false,
         }))
         .await?;
         Ok(())

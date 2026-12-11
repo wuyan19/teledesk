@@ -25,7 +25,7 @@ pub use error::DomainError;
 pub use event::{DomainEvent, EVENT_SCHEMA_VERSION, EventEnvelope};
 pub use forwarding::{
     ForwardFilters, ForwardLog, ForwardMapping, ForwardReplacement, ForwardRequest, ForwardStatus,
-    ForwardStrategy, MappingStatus,
+    ForwardStrategy, MappingStatus, apply_replacements,
 };
 pub use ids::{AccountId, ChatId, MappingId, MessageId, RuleId, TaskId, UserId};
 pub use message::{Message, MessageKind, MessageMedia};

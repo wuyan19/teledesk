@@ -77,25 +77,61 @@ pub struct ForwardFilters {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ForwardReplacement {
-    /// 被替换的文本。
+    /// 被替换的文本；`use_regex` 为 true 时按正则表达式解释。
     pub from: String,
-    /// 替换后的文本。
+    /// 替换后的文本；正则模式支持 `$1`、`${name}` 捕获组引用。
     pub to: String,
+    /// 是否把 `from` 当作正则表达式。
+    #[serde(default)]
+    pub use_regex: bool,
+}
+
+impl ForwardReplacement {
+    /// 校验规则；返回给用户的错误文本。
+    pub fn validate(&self) -> Result<(), String> {
+        if self.from.trim().is_empty() {
+            return Err("文本替换的被替换内容不能为空".to_owned());
+        }
+        if self.use_regex {
+            regex::Regex::new(&self.from)
+                .map_err(|error| format!("正则表达式无效「{}」: {error}", self.from))?;
+        }
+        Ok(())
+    }
+
+    /// 对单条文本应用当前规则。
+    #[must_use]
+    pub fn apply(&self, text: &str) -> String {
+        if self.from.is_empty() {
+            return text.to_owned();
+        }
+        if self.use_regex {
+            return match regex::Regex::new(&self.from) {
+                Ok(pattern) => pattern.replace_all(text, self.to.as_str()).into_owned(),
+                // 保存时已校验；运行期兜底避免一条坏规则中断整次转发。
+                Err(_) => text.to_owned(),
+            };
+        }
+        text.replace(&self.from, &self.to)
+    }
 }
 
 impl ForwardFilters {
     /// 按顺序应用文本替换；没有命中时原样返回。
     #[must_use]
     pub fn apply_replacements(&self, text: &str) -> String {
-        let mut result = text.to_owned();
-        for replacement in &self.replacements {
-            if replacement.from.is_empty() {
-                continue;
-            }
-            result = result.replace(&replacement.from, &replacement.to);
-        }
-        result
+        apply_replacements(text, &self.replacements)
     }
+}
+
+/// 按顺序应用一组替换规则（字面量或正则）。
+#[must_use]
+pub fn apply_replacements(text: &str, replacements: &[ForwardReplacement]) -> String {
+    replacements
+        .iter()
+        .fold(text.to_owned(), |current, replacement| {
+            replacement.apply(&current)
+        })
 }
 
 /// 一次转发尝试的记录。
@@ -178,10 +214,12 @@ mod tests {
                 ForwardReplacement {
                     from: "广告".to_owned(),
                     to: "推广".to_owned(),
+                    use_regex: false,
                 },
                 ForwardReplacement {
                     from: "推广".to_owned(),
                     to: "活动".to_owned(),
+                    use_regex: false,
                 },
             ],
             ..ForwardFilters::default()
@@ -189,5 +227,65 @@ mod tests {
 
         assert_eq!(filters.apply_replacements("这是广告"), "这是活动");
         assert_eq!(filters.apply_replacements("无关内容"), "无关内容");
+    }
+
+    #[test]
+    fn applies_regex_with_capture_groups() {
+        let replacements = vec![
+            ForwardReplacement {
+                from: r"(?i)https?://t\.me/[A-Za-z0-9_]+".to_owned(),
+                to: "https://example.com".to_owned(),
+                use_regex: true,
+            },
+            ForwardReplacement {
+                from: r"1[3-9]\d{9}".to_owned(),
+                to: "13800000000".to_owned(),
+                use_regex: true,
+            },
+            ForwardReplacement {
+                from: r"编号[:：]\s*(\w+)".to_owned(),
+                to: "编号-$1".to_owned(),
+                use_regex: true,
+            },
+        ];
+
+        let text = "联系 13812345678，链接 https://t.me/demo，编号：A1203092";
+        assert_eq!(
+            apply_replacements(text, &replacements),
+            "联系 13800000000，链接 https://example.com，编号-A1203092"
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_regex_and_empty_pattern() {
+        let invalid = ForwardReplacement {
+            from: "(".to_owned(),
+            to: "x".to_owned(),
+            use_regex: true,
+        };
+        assert!(invalid.validate().is_err());
+
+        let empty = ForwardReplacement {
+            from: "  ".to_owned(),
+            to: "x".to_owned(),
+            use_regex: false,
+        };
+        assert!(empty.validate().is_err());
+
+        let literal = ForwardReplacement {
+            from: "+86".to_owned(),
+            to: "86".to_owned(),
+            use_regex: false,
+        };
+        assert!(literal.validate().is_ok());
+    }
+
+    #[test]
+    fn deserializes_legacy_replacements_without_regex_flag() {
+        let filters: ForwardFilters =
+            serde_json::from_str(r#"{"replacements":[{"from":"旧","to":"新"}]}"#)
+                .expect("旧配置应可反序列化");
+
+        assert!(!filters.replacements[0].use_regex);
     }
 }

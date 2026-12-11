@@ -144,6 +144,8 @@ export type ForwardStatus = "succeeded" | "failed" | "skipped" | "duplicate";
 export interface ForwardReplacement {
   from: string;
   to: string;
+  /** `from` 是否按正则表达式解释；替换内容支持 $1 捕获组。 */
+  useRegex: boolean;
 }
 
 export interface ForwardFilters {

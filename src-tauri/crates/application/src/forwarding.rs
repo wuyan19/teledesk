@@ -7,7 +7,7 @@ use std::time::Duration;
 use teledesk_domain::{
     AccountId, ChatId, DomainError, DomainEvent, ForwardFilters, ForwardLog, ForwardMapping,
     ForwardRepository, ForwardStatus, ForwardStrategy, MappingId, MappingStatus, Message,
-    MessageId, MessageKind, apply_replacements,
+    MessageEntity, MessageId, MessageKind, apply_replacements_with_entities,
 };
 use teledesk_event_bus::EventBus;
 use teledesk_forwarding::{ForwardPlan, ForwardPlanner};
@@ -393,8 +393,9 @@ async fn send_once(
             continue;
         };
 
-        let replaced = apply_replacements(original, &plan.replacements);
-        if replaced == original || replaced.trim().is_empty() {
+        let (replaced, entities) =
+            apply_replacements_with_entities(original, &source.entities, &plan.replacements);
+        if (replaced == original && entities == source.entities) || replaced.trim().is_empty() {
             continue;
         }
 
@@ -408,6 +409,7 @@ async fn send_once(
             target_message.id,
             source.kind,
             &replaced,
+            &entities,
         )
         .await
         {
@@ -432,13 +434,18 @@ async fn edit_target(
     message_id: MessageId,
     kind: MessageKind,
     text: &str,
+    entities: &[MessageEntity],
 ) -> Result<(), String> {
     let mut last_error = String::new();
     for attempt in 1..=EDIT_ATTEMPTS {
         let result = if kind == MessageKind::Text {
-            client.edit_message_text(chat_id, message_id, text).await
+            client
+                .edit_message_text(chat_id, message_id, text, entities)
+                .await
         } else {
-            client.edit_message_caption(chat_id, message_id, text).await
+            client
+                .edit_message_caption(chat_id, message_id, text, entities)
+                .await
         };
         match result {
             Ok(()) => return Ok(()),
@@ -498,7 +505,7 @@ fn validate_mapping(mapping: &ForwardMapping) -> Result<(), AppError> {
 
 #[cfg(test)]
 mod tests {
-    use teledesk_domain::ForwardReplacement;
+    use teledesk_domain::{ForwardReplacement, apply_replacements};
 
     use super::*;
 
@@ -509,11 +516,13 @@ mod tests {
                 from: "广告".to_owned(),
                 to: "推广".to_owned(),
                 use_regex: false,
+                ..ForwardReplacement::default()
             },
             ForwardReplacement {
                 from: "推广".to_owned(),
                 to: "活动".to_owned(),
                 use_regex: false,
+                ..ForwardReplacement::default()
             },
         ];
 
@@ -549,12 +558,14 @@ mod tests {
             from: String::new(),
             to: "x".to_owned(),
             use_regex: false,
+            ..ForwardReplacement::default()
         }];
         assert!(validate_mapping(&mapping).is_err(), "空替换源应被拒绝");
         mapping.filters.replacements = vec![ForwardReplacement {
             from: "(".to_owned(),
             to: "x".to_owned(),
             use_regex: true,
+            ..ForwardReplacement::default()
         }];
         assert!(validate_mapping(&mapping).is_err(), "非法正则应被拒绝");
         mapping.filters.replacements.clear();

@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{AccountId, ChatId, MappingId, MessageId, MessageKind, UserId};
+use crate::{
+    AccountId, ChatId, MappingId, MessageEntity, MessageEntityKind, MessageId, MessageKind, UserId,
+};
 
 /// 转发映射：一个源会话到一组目标会话。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,32 +76,52 @@ pub struct ForwardFilters {
 }
 
 /// 复制转发时的文本替换规则。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct ForwardReplacement {
-    /// 被替换的文本；`use_regex` 为 true 时按正则表达式解释。
+    /// 被替换的可见文本；空字符串表示不替换可见文本。
+    #[serde(default)]
     pub from: String,
-    /// 替换后的文本；正则模式支持 `$1`、`${name}` 捕获组引用。
+    /// 替换后的可见文本；正则模式支持 `$1`、`${name}` 捕获组引用。
+    #[serde(default)]
     pub to: String,
     /// 是否把 `from` 当作正则表达式。
     #[serde(default)]
     pub use_regex: bool,
+    /// 被替换的链接目标地址；空字符串表示不替换链接目标。
+    #[serde(default)]
+    pub url_from: String,
+    /// 替换后的链接目标地址。
+    #[serde(default)]
+    pub url_to: String,
+    /// 是否把 `url_from` 当作正则表达式。
+    #[serde(default)]
+    pub url_use_regex: bool,
 }
 
 impl ForwardReplacement {
     /// 校验规则；返回给用户的错误文本。
     pub fn validate(&self) -> Result<(), String> {
-        if self.from.trim().is_empty() {
-            return Err("文本替换的被替换内容不能为空".to_owned());
+        if self.from.trim().is_empty() && self.url_from.trim().is_empty() {
+            return Err("替换规则至少需要填写可见文本或链接地址".to_owned());
         }
-        if self.use_regex {
+        if self.use_regex && !self.from.is_empty() {
             regex::Regex::new(&self.from)
-                .map_err(|error| format!("正则表达式无效「{}」: {error}", self.from))?;
+                .map_err(|error| format!("可见文本正则无效「{}」: {error}", self.from))?;
+        }
+        if !self.url_from.is_empty() {
+            if self.url_to.trim().is_empty() {
+                return Err("替换链接地址时，新地址不能为空".to_owned());
+            }
+            if self.url_use_regex {
+                regex::Regex::new(&self.url_from)
+                    .map_err(|error| format!("链接正则无效「{}」: {error}", self.url_from))?;
+            }
         }
         Ok(())
     }
 
-    /// 对单条文本应用当前规则。
+    /// 对单条文本应用当前规则（不处理链接实体）。
     #[must_use]
     pub fn apply(&self, text: &str) -> String {
         if self.from.is_empty() {
@@ -114,6 +136,21 @@ impl ForwardReplacement {
         }
         text.replace(&self.from, &self.to)
     }
+
+    /// 替换一个链接目标；没有命中时返回原值。
+    #[must_use]
+    pub fn apply_url(&self, url: &str) -> String {
+        if self.url_from.is_empty() {
+            return url.to_owned();
+        }
+        if self.url_use_regex {
+            return match regex::Regex::new(&self.url_from) {
+                Ok(pattern) => pattern.replace_all(url, self.url_to.as_str()).into_owned(),
+                Err(_) => url.to_owned(),
+            };
+        }
+        url.replace(&self.url_from, &self.url_to)
+    }
 }
 
 impl ForwardFilters {
@@ -127,11 +164,162 @@ impl ForwardFilters {
 /// 按顺序应用一组替换规则（字面量或正则）。
 #[must_use]
 pub fn apply_replacements(text: &str, replacements: &[ForwardReplacement]) -> String {
-    replacements
-        .iter()
-        .fold(text.to_owned(), |current, replacement| {
-            replacement.apply(&current)
-        })
+    apply_replacements_with_entities(text, &[], replacements).0
+}
+
+/// 同时替换可见文本与链接目标，并维护实体的 UTF-16 偏移。
+///
+/// 返回替换后的文本与调整后的实体；隐藏链接（`TextUrl`）的地址会按
+/// `url_from` / `url_to` 改写，可见文字的替换会同步移动实体范围。
+#[must_use]
+pub fn apply_replacements_with_entities(
+    text: &str,
+    entities: &[MessageEntity],
+    replacements: &[ForwardReplacement],
+) -> (String, Vec<MessageEntity>) {
+    let mut current = text.to_owned();
+    let mut current_entities = entities.to_vec();
+
+    for replacement in replacements {
+        if !replacement.from.is_empty() {
+            current = replace_text(
+                &current,
+                &mut current_entities,
+                &replacement.from,
+                &replacement.to,
+                replacement.use_regex,
+            );
+        }
+        if !replacement.url_from.is_empty() {
+            replace_entity_urls(
+                &mut current_entities,
+                &replacement.url_from,
+                &replacement.url_to,
+                replacement.url_use_regex,
+            );
+        }
+    }
+
+    (current, current_entities)
+}
+
+/// 替换文本并调整实体区间。
+fn replace_text(
+    text: &str,
+    entities: &mut [MessageEntity],
+    pattern: &str,
+    replacement: &str,
+    use_regex: bool,
+) -> String {
+    let mut matches: Vec<(usize, usize, String)> = Vec::new();
+    if use_regex {
+        let Ok(regex) = regex::Regex::new(pattern) else {
+            return text.to_owned();
+        };
+        for captures in regex.captures_iter(text) {
+            let Some(found) = captures.get(0) else {
+                continue;
+            };
+            let mut expanded = String::new();
+            captures.expand(replacement, &mut expanded);
+            matches.push((found.start(), found.end(), expanded));
+        }
+    } else {
+        for (start, found) in text.match_indices(pattern) {
+            matches.push((start, start + found.len(), replacement.to_owned()));
+        }
+    }
+    if matches.is_empty() {
+        return text.to_owned();
+    }
+
+    let mut result = String::with_capacity(text.len());
+    let mut last = 0;
+    for (start, end, expanded) in &matches {
+        result.push_str(&text[last..*start]);
+        result.push_str(expanded);
+        last = *end;
+    }
+    result.push_str(&text[last..]);
+
+    // 从右往左调整，避免右侧替换影响左侧匹配的坐标。
+    for (start, end, expanded) in matches.iter().rev() {
+        let match_start = utf16_index(text, *start);
+        let match_end = utf16_index(text, *end);
+        let replacement_len = utf16_len(expanded);
+        let delta = replacement_len as i64 - (match_end - match_start) as i64;
+        for entity in entities.iter_mut() {
+            adjust_entity(entity, match_start, match_end, replacement_len, delta);
+        }
+    }
+
+    result
+}
+
+/// 调整一个实体在文本替换后的区间。
+fn adjust_entity(
+    entity: &mut MessageEntity,
+    match_start: u32,
+    match_end: u32,
+    replacement_len: u32,
+    delta: i64,
+) {
+    let start = entity.offset;
+    let end = entity.end();
+    if end <= match_start {
+        return;
+    }
+    if start >= match_end {
+        entity.offset = shift(start, delta);
+        return;
+    }
+
+    let new_start = if start <= match_start {
+        start
+    } else {
+        match_start
+    };
+    let new_end = if end >= match_end {
+        shift(end, delta)
+    } else {
+        match_start.saturating_add(replacement_len)
+    };
+    entity.offset = new_start;
+    entity.length = new_end.saturating_sub(new_start);
+}
+
+fn shift(value: u32, delta: i64) -> u32 {
+    let shifted = i64::from(value) + delta;
+    u32::try_from(shifted.max(0)).unwrap_or(u32::MAX)
+}
+
+/// 改写实体中的隐藏链接地址。
+fn replace_entity_urls(
+    entities: &mut [MessageEntity],
+    pattern: &str,
+    replacement: &str,
+    use_regex: bool,
+) {
+    for entity in entities.iter_mut() {
+        if let MessageEntityKind::TextUrl { url } = &mut entity.kind {
+            *url = if use_regex {
+                match regex::Regex::new(pattern) {
+                    Ok(regex) => regex.replace_all(url, replacement).into_owned(),
+                    Err(_) => url.clone(),
+                }
+            } else {
+                url.replace(pattern, replacement)
+            };
+        }
+    }
+}
+
+fn utf16_len(value: &str) -> u32 {
+    u32::try_from(value.encode_utf16().count()).unwrap_or(u32::MAX)
+}
+
+fn utf16_index(text: &str, byte_index: usize) -> u32 {
+    utf16_len(&text[..byte_index])
 }
 
 /// 一次转发尝试的记录。
@@ -196,6 +384,50 @@ pub struct ForwardRequest {
 mod tests {
     use super::*;
 
+    fn text_rule(from: &str, to: &str, use_regex: bool) -> ForwardReplacement {
+        ForwardReplacement {
+            from: from.to_owned(),
+            to: to.to_owned(),
+            use_regex,
+            ..ForwardReplacement::default()
+        }
+    }
+
+    fn link_rule(from: &str, to: &str, use_regex: bool) -> ForwardReplacement {
+        ForwardReplacement {
+            url_from: from.to_owned(),
+            url_to: to.to_owned(),
+            url_use_regex: use_regex,
+            ..ForwardReplacement::default()
+        }
+    }
+
+    fn both_rule(
+        text_from: &str,
+        text_to: &str,
+        url_from: &str,
+        url_to: &str,
+    ) -> ForwardReplacement {
+        ForwardReplacement {
+            from: text_from.to_owned(),
+            to: text_to.to_owned(),
+            url_from: url_from.to_owned(),
+            url_to: url_to.to_owned(),
+            url_use_regex: true,
+            ..ForwardReplacement::default()
+        }
+    }
+
+    fn hidden_link(offset: u32, length: u32, url: &str) -> MessageEntity {
+        MessageEntity {
+            offset,
+            length,
+            kind: MessageEntityKind::TextUrl {
+                url: url.to_owned(),
+            },
+        }
+    }
+
     #[test]
     fn deserializes_legacy_filters_without_replacements() {
         let filters: ForwardFilters = serde_json::from_str(
@@ -208,19 +440,11 @@ mod tests {
     }
 
     #[test]
-    fn applies_replacements_in_order() {
+    fn applies_literal_replacements_in_order() {
         let filters = ForwardFilters {
             replacements: vec![
-                ForwardReplacement {
-                    from: "广告".to_owned(),
-                    to: "推广".to_owned(),
-                    use_regex: false,
-                },
-                ForwardReplacement {
-                    from: "推广".to_owned(),
-                    to: "活动".to_owned(),
-                    use_regex: false,
-                },
+                text_rule("广告", "推广", false),
+                text_rule("推广", "活动", false),
             ],
             ..ForwardFilters::default()
         };
@@ -232,21 +456,13 @@ mod tests {
     #[test]
     fn applies_regex_with_capture_groups() {
         let replacements = vec![
-            ForwardReplacement {
-                from: r"(?i)https?://t\.me/[A-Za-z0-9_]+".to_owned(),
-                to: "https://example.com".to_owned(),
-                use_regex: true,
-            },
-            ForwardReplacement {
-                from: r"1[3-9]\d{9}".to_owned(),
-                to: "13800000000".to_owned(),
-                use_regex: true,
-            },
-            ForwardReplacement {
-                from: r"编号[:：]\s*(\w+)".to_owned(),
-                to: "编号-$1".to_owned(),
-                use_regex: true,
-            },
+            text_rule(
+                r"(?i)https?://t\.me/[A-Za-z0-9_]+",
+                "https://example.com",
+                true,
+            ),
+            text_rule(r"1[3-9]\d{9}", "13800000000", true),
+            text_rule(r"编号[:：]\s*(\w+)", "编号-$1", true),
         ];
 
         let text = "联系 13812345678，链接 https://t.me/demo，编号：A1203092";
@@ -257,35 +473,108 @@ mod tests {
     }
 
     #[test]
-    fn rejects_invalid_regex_and_empty_pattern() {
-        let invalid = ForwardReplacement {
-            from: "(".to_owned(),
-            to: "x".to_owned(),
-            use_regex: true,
-        };
-        assert!(invalid.validate().is_err());
+    fn replaces_hidden_link_target_only() {
+        let text = "点击领取";
+        let entities = vec![hidden_link(0, 4, "https://t.me/example?start=A000001")];
+        let replacements = vec![link_rule("A000001", "MY001", false)];
 
-        let empty = ForwardReplacement {
-            from: "  ".to_owned(),
-            to: "x".to_owned(),
-            use_regex: false,
-        };
-        assert!(empty.validate().is_err());
+        let (updated, updated_entities) =
+            apply_replacements_with_entities(text, &entities, &replacements);
 
-        let literal = ForwardReplacement {
-            from: "+86".to_owned(),
-            to: "86".to_owned(),
-            use_regex: false,
-        };
-        assert!(literal.validate().is_ok());
+        assert_eq!(updated, "点击领取");
+        assert_eq!(
+            updated_entities[0].kind,
+            MessageEntityKind::TextUrl {
+                url: "https://t.me/example?start=MY001".to_owned()
+            }
+        );
     }
 
     #[test]
-    fn deserializes_legacy_replacements_without_regex_flag() {
+    fn replaces_visible_text_and_link_target_together() {
+        let text = "点击领取";
+        let entities = vec![hidden_link(0, 4, "https://t.me/example?start=A000001")];
+        let replacements = vec![both_rule(
+            "点击领取",
+            "立即查看",
+            r"start=A\d+",
+            "start=MY001",
+        )];
+
+        let (updated, updated_entities) =
+            apply_replacements_with_entities(text, &entities, &replacements);
+
+        assert_eq!(updated, "立即查看");
+        assert_eq!(updated_entities[0].offset, 0);
+        assert_eq!(updated_entities[0].length, 4);
+        assert_eq!(
+            updated_entities[0].kind,
+            MessageEntityKind::TextUrl {
+                url: "https://t.me/example?start=MY001".to_owned()
+            }
+        );
+    }
+
+    #[test]
+    fn shifts_entity_offsets_when_text_before_it_changes() {
+        // 文本："A链接"，实体覆盖"链接"（UTF-16 偏移 1，长度 2）。
+        let text = "A链接";
+        let entities = vec![hidden_link(1, 2, "https://t.me/example")];
+        let replacements = vec![text_rule("A", "长前缀", false)];
+
+        let (updated, updated_entities) =
+            apply_replacements_with_entities(text, &entities, &replacements);
+
+        assert_eq!(updated, "长前缀链接");
+        assert_eq!(updated_entities[0].offset, 3);
+        assert_eq!(updated_entities[0].length, 2);
+    }
+
+    #[test]
+    fn grows_entity_when_replacement_inside_link_text() {
+        let text = "点击领取";
+        let entities = vec![hidden_link(0, 4, "https://t.me/example")];
+        let replacements = vec![text_rule("点击", "立即点击查看", false)];
+
+        let (updated, updated_entities) =
+            apply_replacements_with_entities(text, &entities, &replacements);
+
+        assert_eq!(updated, "立即点击查看领取");
+        assert_eq!(updated_entities[0].offset, 0);
+        assert_eq!(updated_entities[0].length, 8);
+    }
+
+    #[test]
+    fn rejects_invalid_or_empty_rules() {
+        assert!(
+            text_rule("(", "x", true).validate().is_err(),
+            "非法文本正则应被拒绝"
+        );
+        assert!(
+            text_rule("  ", "x", false).validate().is_err(),
+            "空规则应被拒绝"
+        );
+        assert!(
+            link_rule("(", "https://x", true).validate().is_err(),
+            "非法链接正则应被拒绝"
+        );
+        assert!(
+            link_rule("A", "", false).validate().is_err(),
+            "链接新地址为空应被拒绝"
+        );
+        assert!(text_rule("+86", "86", false).validate().is_ok());
+    }
+
+    #[test]
+    fn deserializes_legacy_replacements_without_new_fields() {
         let filters: ForwardFilters =
             serde_json::from_str(r#"{"replacements":[{"from":"旧","to":"新"}]}"#)
                 .expect("旧配置应可反序列化");
 
-        assert!(!filters.replacements[0].use_regex);
+        let replacement = &filters.replacements[0];
+        assert!(!replacement.use_regex);
+        assert!(replacement.url_from.is_empty());
+        assert!(replacement.url_to.is_empty());
+        assert!(!replacement.url_use_regex);
     }
 }

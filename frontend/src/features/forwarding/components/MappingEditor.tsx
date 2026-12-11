@@ -131,6 +131,17 @@ export function MappingEditor({
     );
   };
 
+  const updateReplacement = (
+    index: number,
+    patch: Partial<ForwardReplacement>,
+  ) => {
+    setReplacements((current) =>
+      current.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, ...patch } : item,
+      ),
+    );
+  };
+
   const submit = () => {
     if (sourceChatId === "") {
       setLocalError("请选择源会话");
@@ -155,8 +166,11 @@ export function MappingEditor({
             from: item.from.trim(),
             to: item.to,
             useRegex: item.useRegex,
+            urlFrom: item.urlFrom.trim(),
+            urlTo: item.urlTo,
+            urlUseRegex: item.urlUseRegex,
           }))
-          .filter((item) => item.from),
+          .filter((item) => item.from || item.urlFrom),
       },
     });
   };
@@ -323,7 +337,14 @@ export function MappingEditor({
                 onClick={() =>
                   setReplacements((current) => [
                     ...current,
-                    { from: "", to: "", useRegex: false },
+                    {
+                      from: "",
+                      to: "",
+                      useRegex: false,
+                      urlFrom: "",
+                      urlTo: "",
+                      urlUseRegex: false,
+                    },
                   ])
                 }
               >
@@ -332,87 +353,121 @@ export function MappingEditor({
               </Button>
             </div>
             {replacements.length === 0 ? null : (
-              <div className="mt-2 space-y-1.5">
+              <div className="mt-2 space-y-2">
                 {replacements.map((replacement, index) => (
                   <div
                     key={index}
-                    className="flex items-center gap-1.5"
+                    className="rounded-md border border-line bg-paper/40 p-2"
                   >
-                    <input
-                      value={replacement.from}
-                      onChange={(event) =>
-                        setReplacements((current) =>
-                          current.map((item, itemIndex) =>
-                            itemIndex === index
-                              ? { ...item, from: event.target.value }
-                              : item,
-                          ),
-                        )
-                      }
-                      placeholder={
-                        replacement.useRegex
-                          ? String.raw`正则，如 \+?8613\d{9}`
-                          : "原文"
-                      }
-                      className="h-8 min-w-0 flex-1 rounded-md border border-line bg-paper px-2 font-mono text-[11px] text-ink outline-none focus:border-petrol"
-                    />
-                    <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[10px] text-muted">
+                    <div className="flex items-center gap-1.5">
+                      <span className="w-9 shrink-0 font-mono text-[8px] uppercase tracking-[0.12em] text-muted">
+                        文本
+                      </span>
                       <input
-                        type="checkbox"
-                        checked={replacement.useRegex}
+                        value={replacement.from}
                         onChange={(event) =>
+                          updateReplacement(index, {
+                            from: event.target.value,
+                          })
+                        }
+                        placeholder={
+                          replacement.useRegex
+                            ? String.raw`正则，如 \+?8613\d{9}`
+                            : "原文"
+                        }
+                        className="h-8 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-petrol"
+                      />
+                      <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[10px] text-muted">
+                        <input
+                          type="checkbox"
+                          checked={replacement.useRegex}
+                          onChange={(event) =>
+                            updateReplacement(index, {
+                              useRegex: event.target.checked,
+                            })
+                          }
+                          className="h-3 w-3 accent-petrol"
+                        />
+                        正则
+                      </label>
+                      <span className="text-muted">→</span>
+                      <input
+                        value={replacement.to}
+                        onChange={(event) =>
+                          updateReplacement(index, { to: event.target.value })
+                        }
+                        placeholder={
+                          replacement.useRegex ? "替换（可用 $1）" : "替换为"
+                        }
+                        className="h-8 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-petrol"
+                      />
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label="删除替换规则"
+                        onClick={() =>
                           setReplacements((current) =>
-                            current.map((item, itemIndex) =>
-                              itemIndex === index
-                                ? {
-                                    ...item,
-                                    useRegex: event.target.checked,
-                                  }
-                                : item,
+                            current.filter(
+                              (_, itemIndex) => itemIndex !== index,
                             ),
                           )
                         }
-                        className="h-3 w-3 accent-petrol"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </Button>
+                    </div>
+
+                    <div className="mt-1.5 flex items-center gap-1.5">
+                      <span className="w-9 shrink-0 font-mono text-[8px] uppercase tracking-[0.12em] text-muted">
+                        链接
+                      </span>
+                      <input
+                        value={replacement.urlFrom}
+                        onChange={(event) =>
+                          updateReplacement(index, {
+                            urlFrom: event.target.value,
+                          })
+                        }
+                        placeholder={
+                          replacement.urlUseRegex
+                            ? "链接正则，如 start=A\\d+"
+                            : "原链接片段，如 A000001"
+                        }
+                        className="h-8 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-petrol"
                       />
-                      正则
-                    </label>
-                    <span className="text-muted">→</span>
-                    <input
-                      value={replacement.to}
-                      onChange={(event) =>
-                        setReplacements((current) =>
-                          current.map((item, itemIndex) =>
-                            itemIndex === index
-                              ? { ...item, to: event.target.value }
-                              : item,
-                          ),
-                        )
-                      }
-                      placeholder={
-                        replacement.useRegex ? "替换（可用 $1）" : "替换为"
-                      }
-                      className="h-8 min-w-0 flex-1 rounded-md border border-line bg-paper px-2 font-mono text-[11px] text-ink outline-none focus:border-petrol"
-                    />
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      aria-label="删除替换规则"
-                      onClick={() =>
-                        setReplacements((current) =>
-                          current.filter(
-                            (_, itemIndex) => itemIndex !== index,
-                          ),
-                        )
-                      }
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
+                      <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[10px] text-muted">
+                        <input
+                          type="checkbox"
+                          checked={replacement.urlUseRegex}
+                          onChange={(event) =>
+                            updateReplacement(index, {
+                              urlUseRegex: event.target.checked,
+                            })
+                          }
+                          className="h-3 w-3 accent-petrol"
+                        />
+                        正则
+                      </label>
+                      <span className="text-muted">→</span>
+                      <input
+                        value={replacement.urlTo}
+                        onChange={(event) =>
+                          updateReplacement(index, {
+                            urlTo: event.target.value,
+                          })
+                        }
+                        placeholder="https://t.me/yourbot?start=MY001"
+                        className="h-8 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-petrol"
+                      />
+                      <span className="w-6 shrink-0" />
+                    </div>
                   </div>
                 ))}
               </div>
             )}
             <p className="mt-2 text-[10px] leading-relaxed text-muted">
-              按顺序执行；正则模式使用 Rust regex 语法，替换内容可用{" "}
+              文本与链接可以只填一侧；链接规则作用于隐藏链接（长按能看到地址的那种）。
+              按顺序执行，正则使用 Rust regex 语法，替换内容可用{" "}
               <span className="font-mono">$1</span>、
               <span className="font-mono">${"{"}name{"}"}</span>{" "}
               引用捕获组。相册会先整组转发，再逐条替换说明文字。

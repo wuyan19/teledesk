@@ -124,6 +124,17 @@ export interface MessageMedia {
   emoji: string | null;
 }
 
+/** 文本实体；偏移为 UTF-16 代码单元。 */
+export interface MessageEntity {
+  offset: number;
+  length: number;
+  type: string;
+  url?: string;
+  user_id?: number;
+  custom_emoji_id?: number;
+  language?: string | null;
+}
+
 export interface Message {
   id: number;
   chatId: number;
@@ -131,6 +142,7 @@ export interface Message {
   senderId: number | null;
   kind: MessageKind;
   text: string | null;
+  entities: MessageEntity[];
   media?: MessageMedia | null;
   /** 相册（媒体组）标识；0 表示单条消息。 */
   mediaAlbumId: number;
@@ -142,10 +154,16 @@ export type MappingStatus = "enabled" | "paused";
 export type ForwardStatus = "succeeded" | "failed" | "skipped" | "duplicate";
 
 export interface ForwardReplacement {
+  /** 被替换的可见文本；空表示不替换可见文本。 */
   from: string;
   to: string;
   /** `from` 是否按正则表达式解释；替换内容支持 $1 捕获组。 */
   useRegex: boolean;
+  /** 被替换的链接目标地址；空表示不替换链接。 */
+  urlFrom: string;
+  urlTo: string;
+  /** `urlFrom` 是否按正则表达式解释。 */
+  urlUseRegex: boolean;
 }
 
 export interface ForwardFilters {

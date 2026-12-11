@@ -7,6 +7,7 @@ mod account;
 mod automation;
 mod chat;
 mod contact;
+mod entity;
 mod error;
 mod event;
 mod forwarding;
@@ -21,11 +22,12 @@ pub use account::{Account, AccountStatus};
 pub use automation::{Action, AutomationRule, Condition, RuleExecution, Trigger};
 pub use chat::{Chat, ChatKind};
 pub use contact::Contact;
+pub use entity::{MessageEntity, MessageEntityKind};
 pub use error::DomainError;
 pub use event::{DomainEvent, EVENT_SCHEMA_VERSION, EventEnvelope};
 pub use forwarding::{
     ForwardFilters, ForwardLog, ForwardMapping, ForwardReplacement, ForwardRequest, ForwardStatus,
-    ForwardStrategy, MappingStatus, apply_replacements,
+    ForwardStrategy, MappingStatus, apply_replacements, apply_replacements_with_entities,
 };
 pub use ids::{AccountId, ChatId, MappingId, MessageId, RuleId, TaskId, UserId};
 pub use message::{Message, MessageKind, MessageMedia};

@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use teledesk_domain::{
-    AccountId, Chat, ChatId, ChatKind, Contact, Message, MessageId, MessageKind, MessageMedia,
-    UserId,
+    AccountId, Chat, ChatId, ChatKind, Contact, Message, MessageEntity, MessageEntityKind,
+    MessageId, MessageKind, MessageMedia, UserId,
 };
 use time::OffsetDateTime;
 use tokio::sync::{broadcast, oneshot};
@@ -581,6 +581,7 @@ impl TdlibClient {
         chat_id: ChatId,
         message_id: MessageId,
         text: &str,
+        entities: &[MessageEntity],
     ) -> Result<(), TelegramError> {
         self.request(json!({
             "@type": "editMessageText",
@@ -592,7 +593,7 @@ impl TdlibClient {
                 "text": {
                     "@type": "formattedText",
                     "text": text,
-                    "entities": [],
+                    "entities": format_entities(entities),
                 },
                 "link_preview_options": null,
                 "clear_draft": false,
@@ -608,6 +609,7 @@ impl TdlibClient {
         chat_id: ChatId,
         message_id: MessageId,
         caption: &str,
+        entities: &[MessageEntity],
     ) -> Result<(), TelegramError> {
         self.request(json!({
             "@type": "editMessageCaption",
@@ -617,7 +619,7 @@ impl TdlibClient {
             "caption": {
                 "@type": "formattedText",
                 "text": caption,
-                "entities": [],
+                "entities": format_entities(entities),
             },
             "show_caption_above_media": false,
         }))
@@ -1014,6 +1016,7 @@ fn parse_message(message: &Value, account_id: AccountId) -> Option<Message> {
         .and_then(Value::as_i64)
         .map(UserId);
     let content = message.get("content")?;
+    let formatted = message_formatted(content);
 
     let mut parsed = Message::new(
         MessageId(id),
@@ -1021,9 +1024,10 @@ fn parse_message(message: &Value, account_id: AccountId) -> Option<Message> {
         account_id,
         sender_id,
         message_kind(content),
-        message_text(content),
+        formatted.and_then(formatted_text_value),
         OffsetDateTime::from_unix_timestamp(date).ok()?,
     );
+    parsed.entities = formatted.map(parse_entities).unwrap_or_default();
     parsed.media = parse_media(content);
     // TDLib 会把超出 JavaScript 安全整数范围的 int64 序列化成字符串，
     // 相册 ID 正是这种随机 64 位值，必须同时接受数字与字符串。
@@ -1201,13 +1205,143 @@ fn message_kind(content: &Value) -> MessageKind {
     }
 }
 
-fn message_text(content: &Value) -> Option<String> {
-    let text = if content.get("@type").and_then(Value::as_str) == Some("messageText") {
+/// 取出文本或媒体说明的 `formattedText` 对象。
+fn message_formatted(content: &Value) -> Option<&Value> {
+    if content.get("@type").and_then(Value::as_str) == Some("messageText") {
         content.get("text")
     } else {
         content.get("caption")
+    }
+}
+
+fn formatted_text_value(formatted: &Value) -> Option<String> {
+    formatted.get("text")?.as_str().map(str::to_owned)
+}
+
+/// 解析 `formattedText.entities`；偏移保持 TDLib 的 UTF-16 代码单元。
+fn parse_entities(formatted: &Value) -> Vec<MessageEntity> {
+    formatted
+        .get("entities")
+        .and_then(Value::as_array)
+        .map(|entities| {
+            entities
+                .iter()
+                .filter_map(|entity| {
+                    let offset = entity
+                        .get("offset")
+                        .and_then(json_i64)
+                        .and_then(|value| u32::try_from(value).ok())?;
+                    let length = entity
+                        .get("length")
+                        .and_then(json_i64)
+                        .and_then(|value| u32::try_from(value).ok())?;
+                    let kind = parse_entity_kind(entity.get("type")?)?;
+                    Some(MessageEntity {
+                        offset,
+                        length,
+                        kind,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_entity_kind(entity_type: &Value) -> Option<MessageEntityKind> {
+    let kind = entity_type.get("@type").and_then(Value::as_str)?;
+    let parsed = match kind {
+        "textEntityTypeUrl" => MessageEntityKind::Url,
+        "textEntityTypeTextUrl" => MessageEntityKind::TextUrl {
+            url: entity_type
+                .get("url")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+        },
+        "textEntityTypePhoneNumber" => MessageEntityKind::PhoneNumber,
+        "textEntityTypeMention" => MessageEntityKind::Mention,
+        "textEntityTypeHashtag" | "textEntityTypeCashtag" => MessageEntityKind::Hashtag,
+        "textEntityTypeBotCommand" => MessageEntityKind::BotCommand,
+        "textEntityTypeBold" => MessageEntityKind::Bold,
+        "textEntityTypeItalic" => MessageEntityKind::Italic,
+        "textEntityTypeUnderline" => MessageEntityKind::Underline,
+        "textEntityTypeStrikethrough" => MessageEntityKind::Strikethrough,
+        "textEntityTypeSpoiler" => MessageEntityKind::Spoiler,
+        "textEntityTypeCode" => MessageEntityKind::Code,
+        "textEntityTypePre" | "textEntityTypePreCode" => MessageEntityKind::Pre {
+            language: entity_type
+                .get("language")
+                .and_then(Value::as_str)
+                .filter(|language| !language.is_empty())
+                .map(str::to_owned),
+        },
+        "textEntityTypeBlockquote" => MessageEntityKind::Blockquote,
+        "textEntityTypeTextMention" => MessageEntityKind::TextMention {
+            user_id: entity_type.get("user_id").and_then(json_i64)?,
+        },
+        "textEntityTypeCustomEmoji" => MessageEntityKind::CustomEmoji {
+            custom_emoji_id: entity_type
+                .get("custom_emoji_id")
+                .and_then(json_i64)
+                .unwrap_or_default(),
+        },
+        _ => MessageEntityKind::Unknown,
     };
-    text?.get("text")?.as_str().map(str::to_owned)
+    Some(parsed)
+}
+
+/// 把领域实体转换成 TDLib `formattedText.entities`。
+fn format_entities(entities: &[MessageEntity]) -> Vec<Value> {
+    entities
+        .iter()
+        .filter_map(|entity| {
+            let kind = match &entity.kind {
+                MessageEntityKind::Url => json!({"@type": "textEntityTypeUrl"}),
+                MessageEntityKind::TextUrl { url } => {
+                    json!({"@type": "textEntityTypeTextUrl", "url": url})
+                }
+                MessageEntityKind::PhoneNumber => {
+                    json!({"@type": "textEntityTypePhoneNumber"})
+                }
+                MessageEntityKind::Mention => json!({"@type": "textEntityTypeMention"}),
+                MessageEntityKind::Hashtag => json!({"@type": "textEntityTypeHashtag"}),
+                MessageEntityKind::BotCommand => {
+                    json!({"@type": "textEntityTypeBotCommand"})
+                }
+                MessageEntityKind::Bold => json!({"@type": "textEntityTypeBold"}),
+                MessageEntityKind::Italic => json!({"@type": "textEntityTypeItalic"}),
+                MessageEntityKind::Underline => json!({"@type": "textEntityTypeUnderline"}),
+                MessageEntityKind::Strikethrough => {
+                    json!({"@type": "textEntityTypeStrikethrough"})
+                }
+                MessageEntityKind::Spoiler => json!({"@type": "textEntityTypeSpoiler"}),
+                MessageEntityKind::Code => json!({"@type": "textEntityTypeCode"}),
+                MessageEntityKind::Pre { language } => json!({
+                    "@type": "textEntityTypePre",
+                    "language": language.clone().unwrap_or_default(),
+                }),
+                MessageEntityKind::Blockquote => {
+                    json!({"@type": "textEntityTypeBlockquote"})
+                }
+                MessageEntityKind::TextMention { user_id } => json!({
+                    "@type": "textEntityTypeTextMention",
+                    "user_id": user_id,
+                }),
+                MessageEntityKind::CustomEmoji { custom_emoji_id } => json!({
+                    "@type": "textEntityTypeCustomEmoji",
+                    "custom_emoji_id": custom_emoji_id,
+                }),
+                // 未识别的实体在编辑时无法安全重建，直接丢弃。
+                MessageEntityKind::Unknown => return None,
+            };
+            Some(json!({
+                "@type": "textEntity",
+                "offset": entity.offset,
+                "length": entity.length,
+                "type": kind,
+            }))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -1427,6 +1561,47 @@ mod tests {
         assert_eq!(contact.username.as_deref(), Some("ada"));
         assert_eq!(contact.phone.as_deref(), Some("+15550109999"));
         assert!(contact.local_tags.is_empty());
+    }
+
+    #[test]
+    fn parses_and_serializes_text_entities() {
+        let message = json!({
+            "id": 12,
+            "chat_id": -100,
+            "date": 1_700_000_002,
+            "content": {
+                "@type": "messageText",
+                "text": {
+                    "text": "点击领取",
+                    "entities": [{
+                        "offset": 0,
+                        "length": 4,
+                        "type": {
+                            "@type": "textEntityTypeTextUrl",
+                            "url": "https://t.me/example?start=A000001"
+                        }
+                    }]
+                }
+            }
+        });
+
+        let parsed = parse_message(&message, account()).expect("消息应可解析");
+        assert_eq!(parsed.entities.len(), 1);
+        assert_eq!(
+            parsed.entities[0].kind,
+            MessageEntityKind::TextUrl {
+                url: "https://t.me/example?start=A000001".to_owned()
+            }
+        );
+
+        let formatted = format_entities(&parsed.entities);
+        assert_eq!(formatted.len(), 1);
+        assert_eq!(
+            formatted[0]["type"]["@type"].as_str(),
+            Some("textEntityTypeTextUrl")
+        );
+        assert_eq!(formatted[0]["offset"].as_u64(), Some(0));
+        assert_eq!(formatted[0]["length"].as_u64(), Some(4));
     }
 
     #[test]

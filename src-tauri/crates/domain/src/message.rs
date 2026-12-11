@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use crate::{AccountId, ChatId, MessageId, UserId};
+use crate::{AccountId, ChatId, MessageEntity, MessageId, UserId};
 
 /// 消息。保留 Telegram 原始消息 ID、会话 ID、账号 ID 与类型。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,6 +21,9 @@ pub struct Message {
     pub kind: MessageKind,
     /// 文本内容；媒体消息可能为空。
     pub text: Option<String>,
+    /// 文本实体（链接、手机号、格式等），偏移为 UTF-16 代码单元。
+    #[serde(default)]
+    pub entities: Vec<MessageEntity>,
     /// 媒体元数据；纯文本消息为空。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media: Option<MessageMedia>,
@@ -83,6 +86,7 @@ impl Message {
             sender_id,
             kind,
             text,
+            entities: Vec::new(),
             media: None,
             media_album_id: 0,
             sent_at,

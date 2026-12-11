@@ -105,6 +105,7 @@ async fn chat_detail_and_message_media_roundtrip() {
         sender_id: None,
         kind: MessageKind::Photo,
         text: Some("照片说明".to_owned()),
+        entities: Vec::new(),
         media: Some(MessageMedia {
             file_id: Some(11),
             thumbnail_file_id: Some(12),

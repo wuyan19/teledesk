@@ -28,6 +28,7 @@ pub use event::{DomainEvent, EVENT_SCHEMA_VERSION, EventEnvelope};
 pub use forwarding::{
     ForwardFilters, ForwardLog, ForwardMapping, ForwardReplacement, ForwardRequest, ForwardStatus,
     ForwardStrategy, MappingStatus, apply_replacements, apply_replacements_with_entities,
+    trim_blank_lines,
 };
 pub use ids::{AccountId, ChatId, MappingId, MessageId, RuleId, TaskId, UserId};
 pub use message::{Message, MessageKind, MessageMedia};

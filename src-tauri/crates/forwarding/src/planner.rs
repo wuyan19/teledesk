@@ -32,6 +32,8 @@ pub struct ForwardPlan {
     pub strategy: ForwardStrategy,
     /// 复制策略下的文本替换规则。
     pub replacements: Vec<ForwardReplacement>,
+    /// 替换后是否删除空白行。
+    pub cleanup_blank_lines: bool,
 }
 
 /// 进程内去重缓存上限；超出后清空，权威去重仍由 SQLite 日志保证。
@@ -100,6 +102,7 @@ impl ForwardPlanner {
                 target_chat_ids: mapping.target_chat_ids.clone(),
                 strategy: mapping.strategy,
                 replacements: mapping.filters.replacements.clone(),
+                cleanup_blank_lines: mapping.filters.cleanup_blank_lines,
             })
             .collect()
     }

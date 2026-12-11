@@ -71,8 +71,10 @@ pub struct ForwardFilters {
     pub excluded_sender_ids: Vec<UserId>,
     /// 仅允许的发送者。
     pub included_sender_ids: Vec<UserId>,
-    /// 文本替换规则，仅对 `Copy` 策略的纯文本消息生效。
+    /// 文本替换规则。
     pub replacements: Vec<ForwardReplacement>,
+    /// 替换后是否删除空白行并修剪首尾空白。
+    pub cleanup_blank_lines: bool,
 }
 
 /// 复制转发时的文本替换规则。
@@ -158,6 +160,73 @@ impl ForwardFilters {
     pub fn apply_replacements(&self, text: &str) -> String {
         apply_replacements(text, &self.replacements)
     }
+}
+
+/// 删除空白行并修剪首尾空白，同时调整实体偏移。
+#[must_use]
+pub fn trim_blank_lines(text: &str, entities: &[MessageEntity]) -> (String, Vec<MessageEntity>) {
+    let mut result = text.to_owned();
+    let mut current_entities = entities.to_vec();
+
+    // 找出所有只含空白字符的行（含行尾换行），从右往左删除。
+    let mut ranges = Vec::new();
+    let mut line_start = 0;
+    while line_start < result.len() {
+        let line_end = result[line_start..]
+            .find('\n')
+            .map(|index| line_start + index)
+            .unwrap_or(result.len());
+        let next = if line_end < result.len() {
+            line_end + 1
+        } else {
+            line_end
+        };
+        if result[line_start..line_end].trim().is_empty() {
+            ranges.push((line_start, next));
+        }
+        if line_end >= result.len() {
+            break;
+        }
+        line_start = line_end + 1;
+    }
+    for (start, end) in ranges.into_iter().rev() {
+        remove_range(&mut result, &mut current_entities, start, end);
+    }
+
+    // 修剪首尾空白（空白行删除后仍可能残留行尾换行或缩进）。
+    let trimmed_start = result.len() - result.trim_start().len();
+    let trimmed_end = result.trim_end().len();
+    let original_len = result.len();
+    if trimmed_end < original_len {
+        remove_range(
+            &mut result,
+            &mut current_entities,
+            trimmed_end,
+            original_len,
+        );
+    }
+    if trimmed_start > 0 {
+        remove_range(&mut result, &mut current_entities, 0, trimmed_start);
+    }
+
+    let text_len = utf16_len(&result);
+    current_entities
+        .retain(|entity| entity.length > 0 && entity.offset < text_len && entity.end() <= text_len);
+    (result, current_entities)
+}
+
+/// 删除一段文本并调整实体区间；调用方需从右往左处理多段。
+fn remove_range(text: &mut String, entities: &mut [MessageEntity], start: usize, end: usize) {
+    if start >= end {
+        return;
+    }
+    let match_start = utf16_index(text, start);
+    let match_end = utf16_index(text, end);
+    let delta = -i64::from(match_end.saturating_sub(match_start));
+    for entity in entities.iter_mut() {
+        adjust_entity(entity, match_start, match_end, 0, delta);
+    }
+    text.replace_range(start..end, "");
 }
 
 /// 按顺序应用一组替换规则（字面量或正则）。
@@ -558,6 +627,40 @@ mod tests {
     }
 
     #[test]
+    fn trims_blank_lines_and_keeps_entity_offsets() {
+        let text = "A\n\nB链接\n";
+        let entities = vec![hidden_link(4, 2, "https://t.me/example")];
+
+        let (updated, updated_entities) = trim_blank_lines(text, &entities);
+
+        assert_eq!(updated, "A\nB链接");
+        assert_eq!(updated_entities[0].offset, 3);
+        assert_eq!(updated_entities[0].length, 2);
+    }
+
+    #[test]
+    fn trim_blank_lines_works_after_link_deletion() {
+        let text = "查看\n\nhttps://t.me/xhcxfbot\n\n说明";
+        let url = "https://t.me/xhcxfbot";
+        let offset = utf16_index(text, text.find(url).expect("应包含链接"));
+        let entities = vec![MessageEntity {
+            offset,
+            length: url.encode_utf16().count() as u32,
+            kind: MessageEntityKind::Url,
+        }];
+
+        let (deleted, deleted_entities) =
+            apply_replacements_with_entities(text, &entities, &[text_rule(url, "", false)]);
+        let (updated, updated_entities) = trim_blank_lines(&deleted, &deleted_entities);
+
+        assert_eq!(updated, "查看\n说明");
+        assert!(
+            updated_entities.is_empty(),
+            "删除后仍残留实体: {updated_entities:?}"
+        );
+    }
+
+    #[test]
     fn removes_hidden_link_without_changing_visible_text() {
         let text = "点击领取";
         let entities = vec![hidden_link(0, 4, "https://t.me/xhcxfbot?start=A000001")];
@@ -574,7 +677,7 @@ mod tests {
     fn removes_bare_url_text_and_entity() {
         let text = "查看 https://t.me/xhcxfbot 获取";
         let url = "https://t.me/xhcxfbot";
-        let offset = text.find(url).expect("应包含链接") as u32;
+        let offset = utf16_index(text, text.find(url).expect("应包含链接"));
         let entities = vec![MessageEntity {
             offset,
             length: url.encode_utf16().count() as u32,

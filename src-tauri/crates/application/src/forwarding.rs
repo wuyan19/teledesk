@@ -7,7 +7,7 @@ use std::time::Duration;
 use teledesk_domain::{
     AccountId, ChatId, DomainError, DomainEvent, ForwardFilters, ForwardLog, ForwardMapping,
     ForwardRepository, ForwardStatus, ForwardStrategy, MappingId, MappingStatus, Message,
-    MessageEntity, MessageId, MessageKind, apply_replacements_with_entities,
+    MessageEntity, MessageId, MessageKind, apply_replacements_with_entities, trim_blank_lines,
 };
 use teledesk_event_bus::EventBus;
 use teledesk_forwarding::{ForwardPlan, ForwardPlanner};
@@ -404,6 +404,11 @@ async fn send_once(
 
         let (replaced, entities) =
             apply_replacements_with_entities(original, &source.entities, &plan.replacements);
+        let (replaced, entities) = if plan.cleanup_blank_lines {
+            trim_blank_lines(&replaced, &entities)
+        } else {
+            (replaced, entities)
+        };
         if replaced == original && entities == source.entities {
             continue;
         }

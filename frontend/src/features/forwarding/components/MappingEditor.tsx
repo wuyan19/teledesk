@@ -109,6 +109,9 @@ export function MappingEditor({
   const [replacements, setReplacements] = useState<ForwardReplacement[]>(
     mapping?.filters.replacements ?? [],
   );
+  const [cleanupBlankLines, setCleanupBlankLines] = useState(
+    mapping?.filters.cleanupBlankLines ?? false,
+  );
   const [localError, setLocalError] = useState<string | null>(null);
 
   const sourceChat = useMemo(
@@ -171,6 +174,7 @@ export function MappingEditor({
             urlUseRegex: item.urlUseRegex,
           }))
           .filter((item) => item.from || item.urlFrom),
+        cleanupBlankLines,
       },
     });
   };
@@ -475,6 +479,22 @@ export function MappingEditor({
               <span className="font-mono">${"{"}name{"}"}</span>{" "}
               引用捕获组。相册会先整组转发，再逐条替换说明文字。
             </p>
+            <label className="mt-2 flex cursor-pointer items-start gap-2 text-[11px] text-ink">
+              <input
+                type="checkbox"
+                checked={cleanupBlankLines}
+                onChange={(event) =>
+                  setCleanupBlankLines(event.target.checked)
+                }
+                className="mt-0.5 h-3.5 w-3.5 accent-petrol"
+              />
+              <span>
+                替换后删除空行
+                <span className="mt-0.5 block text-[10px] leading-relaxed text-muted">
+                  连首尾空白一起清理，适合删掉链接后留下的空行；会改变原始排版，按需开启。
+                </span>
+              </span>
+            </label>
         </div>
 
         {localError ?? error ? (

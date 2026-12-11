@@ -172,6 +172,8 @@ export interface ForwardFilters {
   excludedSenderIds: number[];
   includedSenderIds: number[];
   replacements: ForwardReplacement[];
+  /** 替换后删除空白行并修剪首尾空白。 */
+  cleanupBlankLines: boolean;
 }
 
 export interface ForwardMapping {

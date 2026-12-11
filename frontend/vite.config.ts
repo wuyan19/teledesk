@@ -14,5 +14,8 @@ export default defineConfig({
   build: {
     target: "es2022",
     sourcemap: false,
+    // 桌面端从本地磁盘加载，主包体积不影响首屏；放宽默认 500 kB 的告警阈值。
+    // 主要是 libphonenumber-js 的号码元数据（区号/校验/格式化）。
+    chunkSizeWarningLimit: 800,
   },
 });

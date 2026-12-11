@@ -81,15 +81,30 @@ impl TdlibConfig {
     }
 }
 
+/// 验证码投递信息，来自 `authorizationStateWaitCode.code_info`。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthCodeInfo {
+    /// 本次投递方式的标签，例如「短信验证码」「Telegram 私信」。
+    pub label: String,
+    /// 下一次重发会使用的投递方式标签；`None` 表示服务端未给出后续方式。
+    pub next_label: Option<String>,
+    /// 距下一次允许重发的秒数。
+    pub timeout_seconds: i64,
+    /// 验证码位数。
+    pub length: Option<i32>,
+}
+
 /// 由 TDLib 更新整理出的内部事件。
 #[derive(Debug, Clone)]
 pub enum TdlibUpdate {
-    /// 授权状态变化；`hint` 为验证码投递方式或二步验证提示。
+    /// 授权状态变化；`hint` 为二步验证提示等文本，`code` 为验证码投递信息。
     AuthorizationState {
         /// 新状态。
         state: AuthorizationState,
         /// 给用户的提示。
         hint: Option<String>,
+        /// 验证码投递信息，仅在 `state` 为等待验证码时有值。
+        code: Option<AuthCodeInfo>,
     },
     /// 连接状态变化。
     ConnectionState {
@@ -209,6 +224,16 @@ impl TdlibClient {
         }))
         .await
         .map(|_| ())
+    }
+
+    /// 重新发送验证码。
+    ///
+    /// TDLib 要求等待 `code_info.timeout` 秒之后才能调用，并会按 `next_type`
+    /// 指定的方式重发（常见是从 Telegram 私信切到短信）。
+    pub async fn resend_authentication_code(&self) -> Result<(), TelegramError> {
+        self.request(json!({"@type": "resendAuthenticationCode"}))
+            .await
+            .map(|_| ())
     }
 
     /// 退出登录。
@@ -460,8 +485,13 @@ fn parse_update(value: &Value, account_id: AccountId) -> Option<TdlibUpdate> {
     match value.get("@type").and_then(Value::as_str)? {
         "updateAuthorizationState" => {
             let state = value.get("authorization_state")?;
-            parse_authorization_state(state)
-                .map(|(state, hint)| TdlibUpdate::AuthorizationState { state, hint })
+            // 定位登录问题时的关键线索：code_info.type 决定验证码走短信、站内信还是电话。
+            debug!(state = %state, "收到授权状态更新");
+            parse_authorization_state(state).map(|parsed| TdlibUpdate::AuthorizationState {
+                state: parsed.state,
+                hint: parsed.hint,
+                code: parsed.code,
+            })
         }
         "updateConnectionState" => {
             let kind = value
@@ -481,16 +511,22 @@ fn parse_update(value: &Value, account_id: AccountId) -> Option<TdlibUpdate> {
     }
 }
 
-fn parse_authorization_state(state: &Value) -> Option<(AuthorizationState, Option<String>)> {
+/// 解析后的授权状态：状态枚举 + 用户提示 + 验证码投递信息。
+struct ParsedAuthState {
+    state: AuthorizationState,
+    hint: Option<String>,
+    code: Option<AuthCodeInfo>,
+}
+
+fn parse_authorization_state(state: &Value) -> Option<ParsedAuthState> {
     let kind = state.get("@type").and_then(Value::as_str)?;
+    let code = if kind == "authorizationStateWaitCode" {
+        state.get("code_info").and_then(parse_code_info)
+    } else {
+        None
+    };
     let hint = match kind {
-        "authorizationStateWaitCode" => state
-            .get("code_info")
-            .and_then(|info| info.get("type"))
-            .and_then(|code_type| code_type.get("@type"))
-            .and_then(Value::as_str)
-            .map(code_delivery_label)
-            .map(str::to_owned),
+        "authorizationStateWaitCode" => code.as_ref().map(|info| info.label.clone()),
         "authorizationStateWaitPassword" => state
             .get("password_hint")
             .and_then(Value::as_str)
@@ -510,7 +546,31 @@ fn parse_authorization_state(state: &Value) -> Option<(AuthorizationState, Optio
         _ => AuthorizationState::Unsupported,
     };
 
-    Some((state, hint))
+    Some(ParsedAuthState { state, hint, code })
+}
+
+fn parse_code_info(info: &Value) -> Option<AuthCodeInfo> {
+    let code_type = info.get("type")?;
+    let kind = code_type.get("@type").and_then(Value::as_str)?;
+    let length = code_type
+        .get("length")
+        .and_then(Value::as_i64)
+        .and_then(|value| i32::try_from(value).ok());
+    let next_label = info
+        .get("next_type")
+        .and_then(|next| next.get("@type"))
+        .and_then(Value::as_str)
+        .map(|next| code_delivery_label(next).to_owned());
+
+    Some(AuthCodeInfo {
+        label: code_delivery_label(kind).to_owned(),
+        next_label,
+        timeout_seconds: info
+            .get("timeout")
+            .and_then(Value::as_i64)
+            .unwrap_or_default(),
+        length,
+    })
 }
 
 fn parse_connection_state(kind: &str) -> ConnectionState {
@@ -528,6 +588,9 @@ fn code_delivery_label(code_type: &str) -> &'static str {
         "authenticationCodeTypeSms"
         | "authenticationCodeTypeSmsWord"
         | "authenticationCodeTypeSmsPhrase" => "短信验证码",
+        "authenticationCodeTypeTelegramMessage" => {
+            "Telegram 私信（在已登录客户端的「Telegram」服务会话里）"
+        }
         "authenticationCodeTypeCall" => "语音电话",
         "authenticationCodeTypeFlashCall" => "闪信电话",
         "authenticationCodeTypeMissedCall" => "未接来电",
@@ -673,10 +736,55 @@ mod tests {
             }
         });
 
-        let (parsed, hint) = parse_authorization_state(&state).expect("状态应可解析");
+        let parsed = parse_authorization_state(&state).expect("状态应可解析");
 
-        assert_eq!(parsed, AuthorizationState::WaitCode);
-        assert_eq!(hint.as_deref(), Some("短信验证码"));
+        assert_eq!(parsed.state, AuthorizationState::WaitCode);
+        assert_eq!(parsed.hint.as_deref(), Some("短信验证码"));
+    }
+
+    #[test]
+    fn parses_wait_code_state_with_telegram_message_hint() {
+        let state = json!({
+            "@type": "authorizationStateWaitCode",
+            "code_info": {
+                "phone_number": "+8613800000000",
+                "type": { "@type": "authenticationCodeTypeTelegramMessage", "length": 5 },
+                "next_type": { "@type": "authenticationCodeTypeSms", "length": 5 },
+                "timeout": 60
+            }
+        });
+
+        let parsed = parse_authorization_state(&state).expect("状态应可解析");
+
+        assert_eq!(parsed.state, AuthorizationState::WaitCode);
+        assert_eq!(
+            parsed.hint.as_deref(),
+            Some("Telegram 私信（在已登录客户端的「Telegram」服务会话里）")
+        );
+        let code = parsed.code.expect("应解析出验证码投递信息");
+        assert_eq!(code.length, Some(5));
+        assert_eq!(code.timeout_seconds, 60);
+        assert_eq!(code.next_label.as_deref(), Some("短信验证码"));
+    }
+
+    #[test]
+    fn parses_wait_code_state_without_next_type() {
+        let state = json!({
+            "@type": "authorizationStateWaitCode",
+            "code_info": {
+                "phone_number": "+8613800000000",
+                "type": { "@type": "authenticationCodeTypeSms", "length": 5 },
+                "next_type": null,
+                "timeout": 0
+            }
+        });
+
+        let parsed = parse_authorization_state(&state).expect("状态应可解析");
+        let code = parsed.code.expect("应解析出验证码投递信息");
+
+        assert_eq!(code.label, "短信验证码");
+        assert!(code.next_label.is_none());
+        assert_eq!(code.timeout_seconds, 0);
     }
 
     #[test]
@@ -687,10 +795,11 @@ mod tests {
             "has_recovery_email_address": true
         });
 
-        let (parsed, hint) = parse_authorization_state(&state).expect("状态应可解析");
+        let parsed = parse_authorization_state(&state).expect("状态应可解析");
 
-        assert_eq!(parsed, AuthorizationState::WaitPassword);
-        assert_eq!(hint.as_deref(), Some("生日"));
+        assert_eq!(parsed.state, AuthorizationState::WaitPassword);
+        assert_eq!(parsed.hint.as_deref(), Some("生日"));
+        assert!(parsed.code.is_none());
     }
 
     #[test]

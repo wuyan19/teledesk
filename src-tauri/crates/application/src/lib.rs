@@ -18,5 +18,5 @@ pub use error::AppError;
 pub use forwarding::ForwardService;
 pub use messages::MessageService;
 pub use rules::RuleService;
-pub use sessions::{LoginManager, TelegramSettings};
+pub use sessions::{LoginCode, LoginManager, LoginState, TelegramSettings};
 pub use tasks::TaskService;

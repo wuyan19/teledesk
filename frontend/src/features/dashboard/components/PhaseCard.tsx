@@ -14,12 +14,12 @@ const phases: {
   },
   {
     name: "阶段 2 · Telegram 核心",
-    state: "active",
+    state: "done",
     note: "TDLib 动态加载、手机号登录、消息监听",
   },
   {
     name: "阶段 3 · 通用管理",
-    state: "later",
+    state: "active",
     note: "会话、联系人、频道与消息",
   },
   {

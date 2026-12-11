@@ -14,7 +14,7 @@ mod update;
 pub use client::{AuthorizationState, TelegramClient};
 pub use error::TelegramError;
 pub use registry::TelegramClientRegistry;
-pub use tdlib::{TdlibClient, TdlibConfig, TdlibUpdate, TelegramMe};
+pub use tdlib::{AuthCodeInfo, TdlibClient, TdlibConfig, TdlibUpdate, TelegramMe};
 pub use update::{ConnectionState, TelegramUpdate};
 
 /// 与 `tdjson` 原生库锁定的 TDLib 版本。升级原生库时必须同步验证协议并更新此处。

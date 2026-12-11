@@ -19,6 +19,25 @@ export interface Account {
   updatedAt: string;
 }
 
+/** 验证码投递信息，来自 TDLib 的 code_info。 */
+export interface LoginCodeInfo {
+  label: string;
+  nextLabel: string | null;
+  timeoutSeconds: number;
+  length: number | null;
+  /** 发送时间（Unix 毫秒），用于计算重发倒计时。 */
+  sentAt: number;
+}
+
+/** 登录对话框轮询用的登录态快照。 */
+export interface LoginState {
+  phone: string;
+  displayName: string;
+  status: AccountStatus;
+  authorized: boolean;
+  code: LoginCodeInfo | null;
+}
+
 export interface SystemStatus {
   version: string;
   ready: boolean;

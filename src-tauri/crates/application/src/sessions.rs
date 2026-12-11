@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use teledesk_domain::{
     Account, AccountId, AccountRepository, AccountStatus, Chat, ChatId, ChatRepository,
-    DomainError, DomainEvent, Message, MessageRepository,
+    DomainError, DomainEvent, Message, MessageRepository, normalize_phone,
 };
 use teledesk_event_bus::EventBus;
 use teledesk_telegram_adapter::{
@@ -41,6 +41,38 @@ impl TelegramSettings {
 struct ActiveSession {
     client: Arc<TdlibClient>,
     driver: JoinHandle<()>,
+    /// 当前待填验证码的投递信息，供前端提示与重发倒计时使用。
+    code: Arc<Mutex<Option<LoginCode>>>,
+}
+
+/// 一次待填验证码的投递信息。
+#[derive(Debug, Clone)]
+pub struct LoginCode {
+    /// 本次投递方式，例如「短信验证码」「Telegram 私信」。
+    pub label: String,
+    /// 重发时会改用的投递方式。
+    pub next_label: Option<String>,
+    /// 距下一次允许重发的秒数。
+    pub timeout_seconds: i64,
+    /// 验证码位数。
+    pub length: Option<i32>,
+    /// 服务端确认发送的时间，用于前端算重发倒计时。
+    pub sent_at: OffsetDateTime,
+}
+
+/// 登录态快照，供前端轮询。
+#[derive(Debug, Clone)]
+pub struct LoginState {
+    /// 规范化后的手机号。
+    pub phone: String,
+    /// 展示名称。
+    pub display_name: String,
+    /// 账号状态。
+    pub status: AccountStatus,
+    /// 是否已授权。
+    pub authorized: bool,
+    /// 验证码投递信息，仅在等待验证码时有值。
+    pub code: Option<LoginCode>,
 }
 
 struct SessionContext {
@@ -159,17 +191,32 @@ impl LoginManager {
             return Err(AppError::TelegramNotConfigured);
         }
 
-        let phone = phone.trim();
-        if phone.is_empty() {
-            return Err(DomainError::Validation("手机号不能为空".to_owned()).into());
+        // 统一成 E.164：同一号码的 +86 / 86 / 带空格写法会共用一条账号记录。
+        let phone = normalize_phone(phone)?;
+
+        // 同一号码此前可能残留未授权的登录记录（登录中断、验证码未提交等）。
+        // 这些记录既占着手机号唯一索引、又关联着半成品 TDLib 目录，必须整体清掉，
+        // 否则再次登录会在写库时撞唯一索引而无法重新授权。
+        if let Some(existing) = self
+            .accounts
+            .list()
+            .await?
+            .into_iter()
+            .find(|account| account.phone == phone)
+        {
+            if existing.authorized {
+                return Err(AppError::AccountAlreadyAuthorized(existing.id));
+            }
+            tracing::info!(account_id = %existing.id, "清理未授权账号残留后重新登录");
+            self.forget(existing.id).await?;
         }
 
         let now = OffsetDateTime::now_utc();
         let account = Account {
             id: AccountId::new(),
             telegram_user_id: None,
-            phone: phone.to_owned(),
-            display_name: phone.to_owned(),
+            phone: phone.clone(),
+            display_name: phone,
             username: None,
             status: AccountStatus::Connecting,
             authorized: false,
@@ -200,20 +247,28 @@ impl LoginManager {
         );
         let (client, updates) = TdlibClient::open(config).await?;
 
+        let code = Arc::new(Mutex::new(None));
         let driver = tokio::spawn(drive_session(
             account.id,
             account.phone.clone(),
             mode,
             Arc::clone(&client),
             updates,
+            Arc::clone(&code),
             SessionContext {
                 accounts: Arc::clone(&self.accounts),
                 messages: Arc::clone(&self.messages),
                 events: Arc::clone(&self.events),
             },
         ));
-        self.sessions_guard()
-            .insert(account.id, ActiveSession { client, driver });
+        self.sessions_guard().insert(
+            account.id,
+            ActiveSession {
+                client,
+                driver,
+                code,
+            },
+        );
         Ok(())
     }
 
@@ -282,6 +337,46 @@ impl LoginManager {
         Ok(())
     }
 
+    /// 读取登录态快照：状态 + 验证码投递方式与重发倒计时。
+    pub async fn login_state(&self, account_id: AccountId) -> Result<LoginState, AppError> {
+        let account = self
+            .accounts
+            .find(account_id)
+            .await?
+            .ok_or(AppError::AccountNotFound(account_id))?;
+
+        let code = {
+            let sessions = self.sessions_guard();
+            sessions.get(&account_id).and_then(|session| {
+                session
+                    .code
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone()
+            })
+        };
+
+        Ok(LoginState {
+            phone: account.phone,
+            display_name: account.display_name,
+            status: account.status,
+            authorized: account.authorized,
+            code: if account.status == AccountStatus::WaitingForCode {
+                code
+            } else {
+                None
+            },
+        })
+    }
+
+    /// 重新发送登录验证码；TDLib 会按 `next_type` 的方式投递（常见为改走短信）。
+    pub async fn resend_code(&self, account_id: AccountId) -> Result<(), AppError> {
+        self.client(account_id)?
+            .resend_authentication_code()
+            .await?;
+        Ok(())
+    }
+
     /// 提交二步验证密码。
     pub async fn submit_password(
         &self,
@@ -315,6 +410,42 @@ impl LoginManager {
             self.publish_status(account_id, AccountStatus::Offline)?;
         }
         Ok(())
+    }
+
+    /// 删除账号：终止会话、清除本地 TDLib 数据目录并移除账号记录。
+    ///
+    /// 与 [`Self::logout`] 不同，这里不保留账号记录，用于清理登录失败留下的
+    /// 未授权账号，或彻底移除一个不再使用的账号。
+    pub async fn forget(&self, account_id: AccountId) -> Result<bool, AppError> {
+        let session = self.sessions_guard().remove(&account_id);
+        if let Some(session) = session {
+            session.driver.abort();
+            session.client.close().await;
+        }
+
+        let deleted = self.accounts.delete(account_id).await?;
+        self.remove_tdlib_data(account_id).await;
+        Ok(deleted)
+    }
+
+    /// 尽力清理账号的 TDLib 数据目录；失败只记录日志，不影响账号记录已删除的事实。
+    async fn remove_tdlib_data(&self, account_id: AccountId) {
+        let root = self.settings.tdlib_root.join(account_id.to_string());
+        if !root.exists() {
+            return;
+        }
+
+        let path = root.clone();
+        match tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&path)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => tracing::warn!(
+                %account_id,
+                path = %root.display(),
+                %error,
+                "清理 TDLib 数据目录失败，可退出应用后手动删除"
+            ),
+            Err(error) => tracing::warn!(%account_id, %error, "清理 TDLib 数据目录任务失败"),
+        }
     }
 
     /// 应用关闭时释放全部 TDLib 客户端。
@@ -356,6 +487,7 @@ async fn drive_session(
     mode: SessionMode,
     client: Arc<TdlibClient>,
     mut updates: tokio::sync::broadcast::Receiver<TdlibUpdate>,
+    code_state: Arc<Mutex<Option<LoginCode>>>,
     context: SessionContext,
 ) {
     let SessionContext {
@@ -365,9 +497,14 @@ async fn drive_session(
     } = context;
     loop {
         match updates.recv().await {
-            Ok(TdlibUpdate::AuthorizationState { state, hint }) => {
+            Ok(TdlibUpdate::AuthorizationState { state, hint, code }) => {
                 if let Some(hint) = &hint {
                     tracing::info!(%account_id, hint = %hint, "授权流程提示");
+                }
+                if state != AuthorizationState::WaitCode {
+                    *code_state
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                 }
                 match state {
                     AuthorizationState::WaitTdlibParameters => {}
@@ -401,6 +538,25 @@ async fn drive_session(
                         }
                     },
                     AuthorizationState::WaitCode => {
+                        if let Some(info) = code {
+                            tracing::info!(
+                                %account_id,
+                                label = %info.label,
+                                next = ?info.next_label,
+                                timeout = info.timeout_seconds,
+                                "验证码已发送"
+                            );
+                            *code_state
+                                .lock()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                                Some(LoginCode {
+                                    label: info.label,
+                                    next_label: info.next_label,
+                                    timeout_seconds: info.timeout_seconds,
+                                    length: info.length,
+                                    sent_at: OffsetDateTime::now_utc(),
+                                });
+                        }
                         update_status(
                             &accounts,
                             &events,

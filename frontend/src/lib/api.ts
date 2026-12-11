@@ -1,4 +1,11 @@
-import type { Account, AppSettings, Chat, Message, SystemStatus } from "../types/api";
+import type {
+  Account,
+  AppSettings,
+  Chat,
+  LoginState,
+  Message,
+  SystemStatus,
+} from "../types/api";
 import { invokeCommand, isTauriRuntime } from "./tauri";
 
 /**
@@ -65,6 +72,18 @@ export const api = {
 
   async logout(accountId: string): Promise<void> {
     await invokeCommand("account_logout", { accountId });
+  },
+
+  async deleteAccount(accountId: string): Promise<boolean> {
+    return invokeCommand<boolean>("account_delete", { accountId });
+  },
+
+  async loginState(accountId: string): Promise<LoginState> {
+    return invokeCommand<LoginState>("account_login_state", { accountId });
+  },
+
+  async resendCode(accountId: string): Promise<void> {
+    await invokeCommand("account_resend_code", { accountId });
   },
 
   async syncChats(accountId: string, limit = 50): Promise<Chat[]> {

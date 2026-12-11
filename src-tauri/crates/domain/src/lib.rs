@@ -12,6 +12,7 @@ mod event;
 mod forwarding;
 mod ids;
 mod message;
+mod phone;
 mod ports;
 mod task;
 mod timestamp;
@@ -28,6 +29,7 @@ pub use forwarding::{
 };
 pub use ids::{AccountId, ChatId, MappingId, MessageId, RuleId, TaskId, UserId};
 pub use message::{Message, MessageKind};
+pub use phone::normalize_phone;
 pub use ports::{
     AccountRepository, ChatRepository, ContactRepository, EventRepository, ForwardRepository,
     MessageRepository, RuleRepository, SettingsRepository, TaskRepository,

@@ -19,6 +19,9 @@ pub enum AppError {
     /// 账号不存在。
     #[error("账号不存在: {0}")]
     AccountNotFound(AccountId),
+    /// 该手机号已登录，不能重复授权。
+    #[error("该手机号已登录，无需重复授权: {0}")]
+    AccountAlreadyAuthorized(AccountId),
     /// 转发映射不存在。
     #[error("转发映射不存在: {0}")]
     MappingNotFound(MappingId),

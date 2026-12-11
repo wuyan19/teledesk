@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Inbox, LogOut, RefreshCw } from "lucide-react";
+import { Inbox, LogOut, RefreshCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { Badge } from "../../components/common/Badge";
@@ -33,6 +33,17 @@ export function AccountsPage() {
 
   const logoutMutation = useMutation({
     mutationFn: (accountId: string) => api.logout(accountId),
+    onSuccess: () => {
+      setActionError(null);
+      void queryClient.invalidateQueries({ queryKey: ["accounts"] });
+    },
+    onError: (error) => {
+      setActionError(errorMessage(error));
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (accountId: string) => api.deleteAccount(accountId),
     onSuccess: () => {
       setActionError(null);
       void queryClient.invalidateQueries({ queryKey: ["accounts"] });
@@ -161,17 +172,37 @@ export function AccountsPage() {
                     {formatDateTime(account.updatedAt)}
                   </td>
                   <td className="px-5 py-3 text-right">
-                    {account.authorized ? (
+                    <div className="flex items-center justify-end gap-1">
+                      {account.authorized ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => logoutMutation.mutate(account.id)}
+                          disabled={logoutMutation.isPending}
+                        >
+                          <LogOut className="h-3.5 w-3.5" />
+                          退出登录
+                        </Button>
+                      ) : null}
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => logoutMutation.mutate(account.id)}
-                        disabled={logoutMutation.isPending}
+                        className="text-err hover:bg-err/5"
+                        disabled={deleteMutation.isPending}
+                        onClick={() => {
+                          const label = account.displayName || account.phone;
+                          const confirmed = window.confirm(
+                            `删除账号「${label}」？本机保存的该账号 TDLib 数据会一并清除，Telegram 侧会话不受影响。`,
+                          );
+                          if (confirmed) {
+                            deleteMutation.mutate(account.id);
+                          }
+                        }}
                       >
-                        <LogOut className="h-3.5 w-3.5" />
-                        退出登录
+                        <Trash2 className="h-3.5 w-3.5" />
+                        删除
                       </Button>
-                    ) : null}
+                    </div>
                   </td>
                 </tr>
               ))}

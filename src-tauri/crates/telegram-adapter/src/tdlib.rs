@@ -681,16 +681,22 @@ impl TdlibClient {
         caption: &str,
         entities: &[MessageEntity],
     ) -> Result<(), TelegramError> {
+        let caption_value = if caption.is_empty() && entities.is_empty() {
+            // TDLib 约定：caption 传 null 表示移除说明文字。
+            Value::Null
+        } else {
+            json!({
+                "@type": "formattedText",
+                "text": caption,
+                "entities": format_entities(entities),
+            })
+        };
         self.request(json!({
             "@type": "editMessageCaption",
             "chat_id": chat_id.0,
             "message_id": message_id.0,
             "reply_markup": null,
-            "caption": {
-                "@type": "formattedText",
-                "text": caption,
-                "entities": format_entities(entities),
-            },
+            "caption": caption_value,
             "show_caption_above_media": false,
         }))
         .await?;

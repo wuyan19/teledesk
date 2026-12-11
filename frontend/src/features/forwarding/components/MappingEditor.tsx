@@ -397,7 +397,9 @@ export function MappingEditor({
                           updateReplacement(index, { to: event.target.value })
                         }
                         placeholder={
-                          replacement.useRegex ? "替换（可用 $1）" : "替换为"
+                          replacement.useRegex
+                            ? "替换（可用 $1，留空删除）"
+                            : "替换为（留空删除）"
                         }
                         className="h-8 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-petrol"
                       />
@@ -456,7 +458,7 @@ export function MappingEditor({
                             urlTo: event.target.value,
                           })
                         }
-                        placeholder="https://t.me/yourbot?start=MY001"
+                        placeholder="新地址（留空移除链接）"
                         className="h-8 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-petrol"
                       />
                       <span className="w-6 shrink-0" />
@@ -466,8 +468,9 @@ export function MappingEditor({
               </div>
             )}
             <p className="mt-2 text-[10px] leading-relaxed text-muted">
-              文本与链接可以只填一侧；链接规则作用于隐藏链接（长按能看到地址的那种）。
-              按顺序执行，正则使用 Rust regex 语法，替换内容可用{" "}
+              文本与链接可以只填一侧；替换内容留空表示删除匹配项。链接行替换为
+              空会移除点击链接但保留文字；要连可见文字一起删，请在文本行填同样的
+              匹配规则。正则使用 Rust regex 语法，替换内容可用{" "}
               <span className="font-mono">$1</span>、
               <span className="font-mono">${"{"}name{"}"}</span>{" "}
               引用捕获组。相册会先整组转发，再逐条替换说明文字。

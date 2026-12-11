@@ -404,7 +404,15 @@ async fn send_once(
 
         let (replaced, entities) =
             apply_replacements_with_entities(original, &source.entities, &plan.replacements);
-        if (replaced == original && entities == source.entities) || replaced.trim().is_empty() {
+        if replaced == original && entities == source.entities {
+            continue;
+        }
+        // 纯文本消息不能是空内容；说明文字可以清空以移除整段说明。
+        if replaced.trim().is_empty() && source.kind == MessageKind::Text {
+            warnings.push(format!(
+                "消息 #{} 替换后文本为空，已跳过（纯文本消息不能为空）",
+                source.id.0
+            ));
             continue;
         }
 

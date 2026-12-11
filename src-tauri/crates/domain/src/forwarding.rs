@@ -110,9 +110,7 @@ impl ForwardReplacement {
                 .map_err(|error| format!("可见文本正则无效「{}」: {error}", self.from))?;
         }
         if !self.url_from.is_empty() {
-            if self.url_to.trim().is_empty() {
-                return Err("替换链接地址时，新地址不能为空".to_owned());
-            }
+            // url_to 允许为空：表示把匹配到的链接从文本/实体中移除。
             if self.url_use_regex {
                 regex::Regex::new(&self.url_from)
                     .map_err(|error| format!("链接正则无效「{}」: {error}", self.url_from))?;
@@ -143,6 +141,7 @@ impl ForwardReplacement {
         if self.url_from.is_empty() {
             return url.to_owned();
         }
+        // url_to 为空是合法配置：表示移除匹配到的链接。
         if self.url_use_regex {
             return match regex::Regex::new(&self.url_from) {
                 Ok(pattern) => pattern.replace_all(url, self.url_to.as_str()).into_owned(),
@@ -193,6 +192,12 @@ pub fn apply_replacements_with_entities(
         if !replacement.url_from.is_empty() {
             replace_url_targets(&mut current, &mut current_entities, replacement);
         }
+
+        // 删除文本/链接后移除零长度或越界实体；否则编辑时会携带非法区间。
+        let text_len = utf16_len(&current);
+        current_entities.retain(|entity| {
+            entity.length > 0 && entity.offset < text_len && entity.end() <= text_len
+        });
     }
 
     (current, current_entities)
@@ -294,10 +299,19 @@ fn replace_url_targets(
     entities: &mut [MessageEntity],
     replacement: &ForwardReplacement,
 ) {
-    // 隐藏链接：目标地址不在文本里，直接改 entity。
+    // 隐藏链接：目标地址不在文本里，直接改 entity；新地址为空表示移除链接。
     for entity in entities.iter_mut() {
+        let mut remove = false;
         if let MessageEntityKind::TextUrl { url } = &mut entity.kind {
-            *url = apply_url_rule(url, replacement);
+            let updated = apply_url_rule(url, replacement);
+            if replacement.url_to.is_empty() {
+                remove = updated != *url;
+            } else {
+                *url = updated;
+            }
+        }
+        if remove {
+            entity.length = 0;
         }
     }
 
@@ -544,6 +558,38 @@ mod tests {
     }
 
     #[test]
+    fn removes_hidden_link_without_changing_visible_text() {
+        let text = "点击领取";
+        let entities = vec![hidden_link(0, 4, "https://t.me/xhcxfbot?start=A000001")];
+        let replacements = vec![link_rule("https://t.me/xhcxfbot?start=A000001", "", false)];
+
+        let (updated, updated_entities) =
+            apply_replacements_with_entities(text, &entities, &replacements);
+
+        assert_eq!(updated, "点击领取");
+        assert!(updated_entities.is_empty(), "链接实体应被移除");
+    }
+
+    #[test]
+    fn removes_bare_url_text_and_entity() {
+        let text = "查看 https://t.me/xhcxfbot 获取";
+        let url = "https://t.me/xhcxfbot";
+        let offset = text.find(url).expect("应包含链接") as u32;
+        let entities = vec![MessageEntity {
+            offset,
+            length: url.encode_utf16().count() as u32,
+            kind: MessageEntityKind::Url,
+        }];
+        let replacements = vec![text_rule(url, "", false)];
+
+        let (updated, updated_entities) =
+            apply_replacements_with_entities(text, &entities, &replacements);
+
+        assert_eq!(updated, "查看  获取");
+        assert!(updated_entities.is_empty(), "零长度实体应被清理");
+    }
+
+    #[test]
     fn replaces_bare_url_text() {
         let text = "https://t.me/xhcxfbot?start=A000001";
         let length = text.encode_utf16().count() as u32;
@@ -635,8 +681,8 @@ mod tests {
             "非法链接正则应被拒绝"
         );
         assert!(
-            link_rule("A", "", false).validate().is_err(),
-            "链接新地址为空应被拒绝"
+            link_rule("A", "", false).validate().is_ok(),
+            "链接新地址为空表示移除链接，应允许"
         );
         assert!(text_rule("+86", "86", false).validate().is_ok());
     }

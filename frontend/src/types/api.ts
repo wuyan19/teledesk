@@ -135,6 +135,48 @@ export interface Message {
   sentAt: string;
 }
 
+export type ForwardStrategy = "native" | "copy";
+export type MappingStatus = "enabled" | "paused";
+export type ForwardStatus = "succeeded" | "failed" | "skipped" | "duplicate";
+
+export interface ForwardReplacement {
+  from: string;
+  to: string;
+}
+
+export interface ForwardFilters {
+  messageKinds: MessageKind[];
+  keywords: string[];
+  excludedSenderIds: number[];
+  includedSenderIds: number[];
+  replacements: ForwardReplacement[];
+}
+
+export interface ForwardMapping {
+  id: string;
+  accountId: string;
+  sourceChatId: number;
+  targetChatIds: number[];
+  status: MappingStatus;
+  strategy: ForwardStrategy;
+  filters: ForwardFilters;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ForwardLog {
+  id: string;
+  mappingId: string;
+  accountId: string;
+  sourceChatId: number;
+  messageId: number;
+  targetChatId: number;
+  status: ForwardStatus;
+  attempt: number;
+  error: string | null;
+  attemptedAt: string;
+}
+
 export interface EventEnvelope {
   eventId: string;
   eventType: string;

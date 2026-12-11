@@ -63,6 +63,11 @@ fn main() -> Result<()> {
             commands::contacts::contact_update,
             commands::contacts::contact_delete,
             commands::forwarding::list_forward_mappings,
+            commands::forwarding::forward_create,
+            commands::forwarding::forward_update,
+            commands::forwarding::forward_set_status,
+            commands::forwarding::forward_delete,
+            commands::forwarding::forward_logs,
             commands::rules::list_rules,
             commands::tasks::list_tasks,
         ])

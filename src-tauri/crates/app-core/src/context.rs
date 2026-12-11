@@ -62,6 +62,8 @@ impl Services {
             forwarding: Arc::new(ForwardService::new(
                 Arc::new(storage.forward()),
                 Arc::clone(planner),
+                Arc::clone(clients),
+                Arc::clone(events),
             )),
             rules: Arc::new(RuleService::new(
                 Arc::new(storage.rules()),
@@ -90,4 +92,6 @@ pub struct AppContext {
     pub sessions: Arc<LoginManager>,
     /// 应用服务。
     pub services: Services,
+    /// 转发事件订阅任务。
+    pub forward_task: tokio::task::JoinHandle<()>,
 }

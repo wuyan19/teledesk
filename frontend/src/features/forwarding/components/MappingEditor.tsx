@@ -1,0 +1,455 @@
+import { Pause, Play, Plus, Save, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+
+import { Button } from "../../../components/common/Button";
+import { chatKindLabels, messageKindLabels } from "../../../lib/format";
+import { cn } from "../../../lib/utils";
+import type {
+  Chat,
+  ForwardFilters,
+  ForwardMapping,
+  ForwardReplacement,
+  ForwardStrategy,
+  MessageKind,
+} from "../../../types/api";
+import { TargetPicker } from "./TargetPicker";
+
+/** 编辑器提交的映射草稿。 */
+export interface MappingDraft {
+  sourceChatId: number;
+  targetChatIds: number[];
+  strategy: ForwardStrategy;
+  filters: ForwardFilters;
+}
+
+interface MappingEditorProps {
+  mapping: ForwardMapping | null;
+  chats: Chat[];
+  saving: boolean;
+  error: string | null;
+  onSave: (draft: MappingDraft) => void;
+  onDelete?: () => void;
+  onToggle?: () => void;
+}
+
+const kindOptions: MessageKind[] = [
+  "text",
+  "photo",
+  "video",
+  "file",
+  "audio",
+  "voice",
+  "video_note",
+  "animation",
+  "sticker",
+  "contact",
+  "location",
+  "poll",
+  "service",
+  "other",
+];
+
+function splitList(value: string): string[] {
+  const seen: string[] = [];
+  for (const item of value.split(/[,，]/)) {
+    const normalized = item.trim();
+    if (normalized && !seen.includes(normalized)) {
+      seen.push(normalized);
+    }
+  }
+  return seen;
+}
+
+function splitIds(value: string): number[] {
+  const ids: number[] = [];
+  for (const item of value.split(/[,，\s]+/)) {
+    const normalized = item.trim();
+    if (!normalized) {
+      continue;
+    }
+    const parsed = Number(normalized);
+    if (Number.isSafeInteger(parsed) && !ids.includes(parsed)) {
+      ids.push(parsed);
+    }
+  }
+  return ids;
+}
+
+/** 新建或编辑转发映射。 */
+export function MappingEditor({
+  mapping,
+  chats,
+  saving,
+  error,
+  onSave,
+  onDelete,
+  onToggle,
+}: MappingEditorProps) {
+  const [sourceChatId, setSourceChatId] = useState<number | "">(
+    mapping?.sourceChatId ?? chats[0]?.id ?? "",
+  );
+  const [targets, setTargets] = useState<number[]>(
+    mapping?.targetChatIds ?? [],
+  );
+  const [strategy, setStrategy] = useState<ForwardStrategy>(
+    mapping?.strategy ?? "native",
+  );
+  const [kinds, setKinds] = useState<MessageKind[]>(
+    mapping?.filters.messageKinds ?? [],
+  );
+  const [keywords, setKeywords] = useState(
+    mapping?.filters.keywords.join(", ") ?? "",
+  );
+  const [included, setIncluded] = useState(
+    mapping?.filters.includedSenderIds.join(", ") ?? "",
+  );
+  const [excluded, setExcluded] = useState(
+    mapping?.filters.excludedSenderIds.join(", ") ?? "",
+  );
+  const [replacements, setReplacements] = useState<ForwardReplacement[]>(
+    mapping?.filters.replacements ?? [],
+  );
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const sourceChat = useMemo(
+    () => chats.find((chat) => chat.id === sourceChatId) ?? null,
+    [chats, sourceChatId],
+  );
+
+  // 会话列表异步到达后，为新映射自动选中第一个会话。
+  useEffect(() => {
+    if (sourceChatId === "" && chats.length > 0) {
+      setSourceChatId(chats[0].id);
+    }
+  }, [chats, sourceChatId]);
+
+  const toggleKind = (kind: MessageKind) => {
+    setKinds((current) =>
+      current.includes(kind)
+        ? current.filter((item) => item !== kind)
+        : [...current, kind],
+    );
+  };
+
+  const submit = () => {
+    if (sourceChatId === "") {
+      setLocalError("请选择源会话");
+      return;
+    }
+    if (targets.length === 0) {
+      setLocalError("至少选择一个目标会话");
+      return;
+    }
+    setLocalError(null);
+    onSave({
+      sourceChatId,
+      targetChatIds: targets,
+      strategy,
+      filters: {
+        messageKinds: kinds,
+        keywords: splitList(keywords),
+        includedSenderIds: splitIds(included),
+        excludedSenderIds: splitIds(excluded),
+        replacements:
+          strategy === "copy"
+            ? replacements
+                .map((item) => ({
+                  from: item.from.trim(),
+                  to: item.to,
+                }))
+                .filter((item) => item.from)
+            : [],
+      },
+    });
+  };
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+        <div>
+          <label
+            htmlFor="forward-source"
+            className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted"
+          >
+            源会话
+          </label>
+          <select
+            id="forward-source"
+            value={sourceChatId === "" ? "" : String(sourceChatId)}
+            onChange={(event) => {
+              setSourceChatId(
+                event.target.value ? Number(event.target.value) : "",
+              );
+              setTargets((current) =>
+                current.filter((id) => id !== Number(event.target.value)),
+              );
+            }}
+            className="mt-2 h-9 w-full rounded-md border border-line bg-paper px-2.5 text-[12px] text-ink outline-none focus:border-petrol"
+          >
+            <option value="">选择源会话</option>
+            {chats.map((chat) => (
+              <option key={chat.id} value={chat.id}>
+                {chat.title}（{chatKindLabels[chat.kind]}）
+              </option>
+            ))}
+          </select>
+          {sourceChat ? (
+            <p className="mt-1 font-mono text-[9px] text-muted">
+              #{sourceChat.id}
+            </p>
+          ) : null}
+        </div>
+
+        <div>
+          <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+            目标会话
+          </span>
+          <div className="mt-2">
+            <TargetPicker
+              chats={chats}
+              selected={targets}
+              sourceChatId={sourceChatId === "" ? null : sourceChatId}
+              onChange={setTargets}
+              disabled={saving}
+            />
+          </div>
+        </div>
+
+        <div>
+          <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+            转发策略
+          </span>
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {(
+              [
+                {
+                  key: "native" as const,
+                  title: "原生转发",
+                  hint: "保留「转发自」来源信息",
+                },
+                {
+                  key: "copy" as const,
+                  title: "复制转发",
+                  hint: "不保留来源，可替换文本",
+                },
+              ] satisfies { key: ForwardStrategy; title: string; hint: string }[]
+            ).map((option) => (
+              <button
+                key={option.key}
+                type="button"
+                onClick={() => setStrategy(option.key)}
+                className={cn(
+                  "rounded-md border px-3 py-2 text-left transition-colors",
+                  strategy === option.key
+                    ? "border-petrol bg-petrol/5"
+                    : "border-line hover:border-petrol/40",
+                )}
+              >
+                <span className="block text-[11px] text-ink">
+                  {option.title}
+                </span>
+                <span className="mt-0.5 block text-[10px] leading-relaxed text-muted">
+                  {option.hint}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+            消息类型（不选表示全部）
+          </span>
+          <div className="mt-2 grid grid-cols-3 gap-1.5">
+            {kindOptions.map((kind) => (
+              <label
+                key={kind}
+                className="flex cursor-pointer items-center gap-1.5 text-[11px] text-ink"
+              >
+                <input
+                  type="checkbox"
+                  checked={kinds.includes(kind)}
+                  onChange={() => toggleKind(kind)}
+                  className="h-3.5 w-3.5 accent-petrol"
+                />
+                {messageKindLabels[kind]}
+              </label>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block">
+            <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+              关键词（任一命中）
+            </span>
+            <input
+              value={keywords}
+              onChange={(event) => setKeywords(event.target.value)}
+              placeholder="促销, 公告"
+              className="mt-2 h-9 w-full rounded-md border border-line bg-paper px-2.5 text-[12px] text-ink outline-none placeholder:text-muted/50 focus:border-petrol"
+            />
+          </label>
+          <label className="block">
+            <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+              只转发这些发送者
+            </span>
+            <input
+              value={included}
+              onChange={(event) => setIncluded(event.target.value)}
+              placeholder="用户 ID，逗号分隔"
+              className="mt-2 h-9 w-full rounded-md border border-line bg-paper px-2.5 text-[12px] text-ink outline-none placeholder:text-muted/50 focus:border-petrol"
+            />
+          </label>
+          <label className="block">
+            <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+              排除这些发送者
+            </span>
+            <input
+              value={excluded}
+              onChange={(event) => setExcluded(event.target.value)}
+              placeholder="用户 ID，逗号分隔"
+              className="mt-2 h-9 w-full rounded-md border border-line bg-paper px-2.5 text-[12px] text-ink outline-none placeholder:text-muted/50 focus:border-petrol"
+            />
+          </label>
+        </div>
+
+        {strategy === "copy" ? (
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+                文本替换（仅纯文本消息）
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  setReplacements((current) => [
+                    ...current,
+                    { from: "", to: "" },
+                  ])
+                }
+              >
+                <Plus className="h-3.5 w-3.5" />
+                添加
+              </Button>
+            </div>
+            {replacements.length === 0 ? (
+              <p className="mt-2 text-[10px] leading-relaxed text-muted">
+                不需要替换时留空；媒体消息始终按复制转发处理。
+              </p>
+            ) : (
+              <div className="mt-2 space-y-1.5">
+                {replacements.map((replacement, index) => (
+                  <div
+                    key={index}
+                    className="flex items-center gap-1.5"
+                  >
+                    <input
+                      value={replacement.from}
+                      onChange={(event) =>
+                        setReplacements((current) =>
+                          current.map((item, itemIndex) =>
+                            itemIndex === index
+                              ? { ...item, from: event.target.value }
+                              : item,
+                          ),
+                        )
+                      }
+                      placeholder="原文"
+                      className="h-8 min-w-0 flex-1 rounded-md border border-line bg-paper px-2 text-[11px] text-ink outline-none focus:border-petrol"
+                    />
+                    <span className="text-muted">→</span>
+                    <input
+                      value={replacement.to}
+                      onChange={(event) =>
+                        setReplacements((current) =>
+                          current.map((item, itemIndex) =>
+                            itemIndex === index
+                              ? { ...item, to: event.target.value }
+                              : item,
+                          ),
+                        )
+                      }
+                      placeholder="替换为"
+                      className="h-8 min-w-0 flex-1 rounded-md border border-line bg-paper px-2 text-[11px] text-ink outline-none focus:border-petrol"
+                    />
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label="删除替换规则"
+                      onClick={() =>
+                        setReplacements((current) =>
+                          current.filter(
+                            (_, itemIndex) => itemIndex !== index,
+                          ),
+                        )
+                      }
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : null}
+
+        {localError ?? error ? (
+          <p className="text-[11px] leading-relaxed text-err">
+            {localError ?? error}
+          </p>
+        ) : null}
+      </div>
+
+      <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-3">
+        <div className="flex items-center gap-1">
+          {mapping ? (
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-err hover:bg-err/5"
+                disabled={saving}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `删除这条转发映射？已有转发记录会保留，但不会再执行。`,
+                    )
+                  ) {
+                    onDelete?.();
+                  }
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                删除
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={saving}
+                onClick={onToggle}
+              >
+                {mapping.status === "enabled" ? (
+                  <>
+                    <Pause className="h-3.5 w-3.5" />
+                    暂停
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-3.5 w-3.5" />
+                    启用
+                  </>
+                )}
+              </Button>
+            </>
+          ) : null}
+        </div>
+        <Button size="sm" onClick={submit} disabled={saving}>
+          <Save className="h-3.5 w-3.5" />
+          {mapping ? "保存修改" : "创建映射"}
+        </Button>
+      </div>
+    </div>
+  );
+}

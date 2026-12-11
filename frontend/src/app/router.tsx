@@ -6,6 +6,7 @@ import { ChannelsPage } from "../features/channels/ChannelsPage";
 import { ChatsPage } from "../features/chats/ChatsPage";
 import { ContactsPage } from "../features/contacts/ContactsPage";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
+import { ForwardingPage } from "../features/forwarding/ForwardingPage";
 import { MessagesPage } from "../features/messages/MessagesPage";
 import { ModulePage } from "../features/placeholder/ModulePage";
 import { SettingsPage } from "../features/settings/SettingsPage";
@@ -18,6 +19,7 @@ const implemented = new Set([
   "contacts",
   "channels",
   "messages",
+  "forwarding",
   "settings",
 ]);
 
@@ -39,6 +41,7 @@ export const router = createHashRouter([
       { path: "contacts", element: <ContactsPage /> },
       { path: "channels", element: <ChannelsPage /> },
       { path: "messages", element: <MessagesPage /> },
+      { path: "forwarding", element: <ForwardingPage /> },
       { path: "settings", element: <SettingsPage /> },
       ...placeholderRoutes,
     ],

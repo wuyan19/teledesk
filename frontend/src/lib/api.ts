@@ -3,7 +3,12 @@ import type {
   AppSettings,
   Chat,
   Contact,
+  ForwardFilters,
+  ForwardLog,
+  ForwardMapping,
+  ForwardStrategy,
   LoginState,
+  MappingStatus,
   Message,
   SystemStatus,
 } from "../types/api";
@@ -190,5 +195,64 @@ export const api = {
 
   async deleteContact(accountId: string, userId: number): Promise<boolean> {
     return invokeCommand<boolean>("contact_delete", { accountId, userId });
+  },
+
+  async listForwardMappings(accountId: string): Promise<ForwardMapping[]> {
+    if (!isTauriRuntime()) {
+      return [];
+    }
+    return invokeCommand<ForwardMapping[]>("list_forward_mappings", {
+      accountId,
+    });
+  },
+
+  async createForwardMapping(
+    accountId: string,
+    sourceChatId: number,
+    targetChatIds: number[],
+    strategy: ForwardStrategy,
+    filters: ForwardFilters,
+  ): Promise<ForwardMapping> {
+    return invokeCommand<ForwardMapping>("forward_create", {
+      accountId,
+      sourceChatId,
+      targetChatIds,
+      strategy,
+      filters,
+    });
+  },
+
+  async updateForwardMapping(
+    mappingId: string,
+    sourceChatId: number,
+    targetChatIds: number[],
+    strategy: ForwardStrategy,
+    filters: ForwardFilters,
+  ): Promise<ForwardMapping> {
+    return invokeCommand<ForwardMapping>("forward_update", {
+      mappingId,
+      sourceChatId,
+      targetChatIds,
+      strategy,
+      filters,
+    });
+  },
+
+  async setForwardStatus(
+    mappingId: string,
+    status: MappingStatus,
+  ): Promise<ForwardMapping> {
+    return invokeCommand<ForwardMapping>("forward_set_status", {
+      mappingId,
+      status,
+    });
+  },
+
+  async deleteForwardMapping(mappingId: string): Promise<boolean> {
+    return invokeCommand<boolean>("forward_delete", { mappingId });
+  },
+
+  async forwardLogs(mappingId: string, limit = 50): Promise<ForwardLog[]> {
+    return invokeCommand<ForwardLog[]>("forward_logs", { mappingId, limit });
   },
 };

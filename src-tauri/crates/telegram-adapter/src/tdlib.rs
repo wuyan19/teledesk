@@ -526,6 +526,30 @@ impl TdlibClient {
         Ok(path.to_owned())
     }
 
+    /// 转发一条消息到目标会话。
+    ///
+    /// `send_copy` 为 true 时按「复制内容后重新发送」处理：不保留转发来源，
+    /// 但媒体仍由 Telegram 复制，不会重新上传。`false` 为原生转发。
+    pub async fn forward_message(
+        &self,
+        target_chat_id: ChatId,
+        source_chat_id: ChatId,
+        message_id: MessageId,
+        send_copy: bool,
+    ) -> Result<(), TelegramError> {
+        self.request(json!({
+            "@type": "forwardMessages",
+            "chat_id": target_chat_id.0,
+            "from_chat_id": source_chat_id.0,
+            "message_ids": [message_id.0],
+            "options": null,
+            "send_copy": send_copy,
+            "remove_caption": false,
+        }))
+        .await?;
+        Ok(())
+    }
+
     /// 发送文本消息，返回 TDLib 生成的消息对象。
     pub async fn send_text_message(
         &self,

@@ -114,6 +114,13 @@ pub trait ForwardRepository: Send + Sync {
         mapping_id: MappingId,
         limit: u32,
     ) -> Result<Vec<ForwardLog>, DomainError>;
+    /// 是否已有成功投递记录，用于跨重启幂等。
+    async fn has_delivered(
+        &self,
+        mapping_id: MappingId,
+        message_id: MessageId,
+        target_chat_id: ChatId,
+    ) -> Result<bool, DomainError>;
 }
 
 /// 自动化规则仓储。

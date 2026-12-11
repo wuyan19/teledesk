@@ -26,7 +26,8 @@ const UPSERT_MAPPING: &str = concat!(
 );
 const SELECT_LOGS: &str = concat!(
     "SELECT id, mapping_id, account_id, source_chat_id, message_id, target_chat_id, status, ",
-    "error, attempted_at FROM forward_logs WHERE mapping_id = ? ORDER BY attempted_at DESC LIMIT ?"
+    "attempt, error, attempted_at FROM forward_logs WHERE mapping_id = ? ",
+    "ORDER BY attempted_at DESC LIMIT ?"
 );
 
 /// SQLite 转发仓储。
@@ -83,6 +84,7 @@ struct LogRow {
     message_id: i64,
     target_chat_id: i64,
     status: String,
+    attempt: i64,
     error: Option<String>,
     attempted_at: i64,
 }
@@ -99,6 +101,8 @@ impl TryFrom<LogRow> for ForwardLog {
             message_id: MessageId(row.message_id),
             target_chat_id: ChatId(row.target_chat_id),
             status: forward_status_from_str(&row.status)?,
+            attempt: u32::try_from(row.attempt)
+                .map_err(|error| DomainError::Storage(format!("非法尝试次数: {error}")))?,
             error: row.error,
             attempted_at: from_millis(row.attempted_at)?,
         })
@@ -157,7 +161,8 @@ impl ForwardRepository for SqliteForwardRepository {
     async fn append_log(&self, log: &ForwardLog) -> Result<(), DomainError> {
         sqlx::query(
             "INSERT INTO forward_logs (id, mapping_id, account_id, source_chat_id, message_id, \
-             target_chat_id, status, error, attempted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+             target_chat_id, status, attempt, error, attempted_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(log.id.to_string())
         .bind(log.mapping_id.0.to_string())
@@ -166,6 +171,7 @@ impl ForwardRepository for SqliteForwardRepository {
         .bind(log.message_id.0)
         .bind(log.target_chat_id.0)
         .bind(forward_status_to_str(log.status))
+        .bind(i64::from(log.attempt))
         .bind(&log.error)
         .bind(to_millis(log.attempted_at))
         .execute(&self.pool)
@@ -186,6 +192,25 @@ impl ForwardRepository for SqliteForwardRepository {
             .await
             .map_err(storage_error)?;
         rows.into_iter().map(ForwardLog::try_from).collect()
+    }
+
+    async fn has_delivered(
+        &self,
+        mapping_id: MappingId,
+        message_id: MessageId,
+        target_chat_id: ChatId,
+    ) -> Result<bool, DomainError> {
+        let found = sqlx::query_scalar::<_, i64>(
+            "SELECT 1 FROM forward_logs WHERE mapping_id = ? AND message_id = ? \
+             AND target_chat_id = ? AND status = 'succeeded' LIMIT 1",
+        )
+        .bind(mapping_id.0.to_string())
+        .bind(message_id.0)
+        .bind(target_chat_id.0)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(storage_error)?;
+        Ok(found.is_some())
     }
 }
 

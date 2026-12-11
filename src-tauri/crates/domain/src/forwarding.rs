@@ -69,6 +69,33 @@ pub struct ForwardFilters {
     pub excluded_sender_ids: Vec<UserId>,
     /// 仅允许的发送者。
     pub included_sender_ids: Vec<UserId>,
+    /// 文本替换规则，仅对 `Copy` 策略的纯文本消息生效。
+    pub replacements: Vec<ForwardReplacement>,
+}
+
+/// 复制转发时的文本替换规则。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForwardReplacement {
+    /// 被替换的文本。
+    pub from: String,
+    /// 替换后的文本。
+    pub to: String,
+}
+
+impl ForwardFilters {
+    /// 按顺序应用文本替换；没有命中时原样返回。
+    #[must_use]
+    pub fn apply_replacements(&self, text: &str) -> String {
+        let mut result = text.to_owned();
+        for replacement in &self.replacements {
+            if replacement.from.is_empty() {
+                continue;
+            }
+            result = result.replace(&replacement.from, &replacement.to);
+        }
+        result
+    }
 }
 
 /// 一次转发尝试的记录。
@@ -89,6 +116,8 @@ pub struct ForwardLog {
     pub target_chat_id: ChatId,
     /// 执行结果。
     pub status: ForwardStatus,
+    /// 第几次尝试，从 1 开始。
+    pub attempt: u32,
     /// 失败原因。
     pub error: Option<String>,
     /// 尝试时间。
@@ -122,4 +151,40 @@ pub struct ForwardRequest {
     pub target_chat_ids: Vec<ChatId>,
     /// 转发策略。
     pub strategy: ForwardStrategy,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deserializes_legacy_filters_without_replacements() {
+        let filters: ForwardFilters = serde_json::from_str(
+            r#"{"messageKinds":["text"],"keywords":["促销"],"excludedSenderIds":[],"includedSenderIds":[]}"#,
+        )
+        .expect("旧配置应可反序列化");
+
+        assert_eq!(filters.message_kinds, vec![MessageKind::Text]);
+        assert!(filters.replacements.is_empty());
+    }
+
+    #[test]
+    fn applies_replacements_in_order() {
+        let filters = ForwardFilters {
+            replacements: vec![
+                ForwardReplacement {
+                    from: "广告".to_owned(),
+                    to: "推广".to_owned(),
+                },
+                ForwardReplacement {
+                    from: "推广".to_owned(),
+                    to: "活动".to_owned(),
+                },
+            ],
+            ..ForwardFilters::default()
+        };
+
+        assert_eq!(filters.apply_replacements("这是广告"), "这是活动");
+        assert_eq!(filters.apply_replacements("无关内容"), "无关内容");
+    }
 }

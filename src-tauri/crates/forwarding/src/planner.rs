@@ -4,8 +4,8 @@ use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard};
 
 use teledesk_domain::{
-    AccountId, ChatId, ForwardFilters, ForwardMapping, ForwardStrategy, MappingId, MappingStatus,
-    Message, MessageId,
+    AccountId, ChatId, ForwardFilters, ForwardMapping, ForwardReplacement, ForwardStrategy,
+    MappingId, MappingStatus, Message, MessageId,
 };
 
 /// 一个待执行的转发计划。
@@ -26,12 +26,17 @@ pub struct ForwardPlan {
     pub target_chat_ids: Vec<ChatId>,
     /// 转发策略。
     pub strategy: ForwardStrategy,
+    /// 复制策略下的文本替换规则。
+    pub replacements: Vec<ForwardReplacement>,
 }
+
+/// 进程内去重缓存上限；超出后清空，权威去重仍由 SQLite 日志保证。
+const MAX_SEEN: usize = 10_000;
 
 /// 转发计划器。
 ///
-/// 去重以 `(映射, 消息)` 为单位。阶段 1–3 为进程内缓存，阶段 4 改为基于 SQLite
-/// 的持久化去重，以支持重启后的幂等。
+/// 去重以 `(映射, 消息)` 为单位。进程内缓存只用于挡住同一进程内的重复事件；
+/// 跨重启的幂等由 `ForwardService` 查询转发日志完成。
 #[derive(Debug, Default)]
 pub struct ForwardPlanner {
     seen: Mutex<HashSet<(MappingId, MessageId)>>,
@@ -48,6 +53,9 @@ impl ForwardPlanner {
     #[must_use]
     pub fn plan(&self, message: &Message, mappings: &[ForwardMapping]) -> Vec<ForwardPlan> {
         let mut seen = self.seen();
+        if seen.len() >= MAX_SEEN {
+            seen.clear();
+        }
         mappings
             .iter()
             .filter(|mapping| mapping.status == MappingStatus::Enabled)
@@ -63,6 +71,7 @@ impl ForwardPlanner {
                 message_id: message.id,
                 target_chat_ids: mapping.target_chat_ids.clone(),
                 strategy: mapping.strategy,
+                replacements: mapping.filters.replacements.clone(),
             })
             .collect()
     }

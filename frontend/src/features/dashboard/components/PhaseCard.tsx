@@ -24,8 +24,13 @@ const phases: {
   },
   {
     name: "阶段 4 · 消息转发",
-    state: "next",
+    state: "done",
     note: "映射、过滤、去重、重试与日志",
+  },
+  {
+    name: "阶段 5 · 自动化与监控",
+    state: "next",
+    note: "规则引擎、调度、事件与日志",
   },
 ];
 

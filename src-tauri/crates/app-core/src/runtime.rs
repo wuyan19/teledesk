@@ -60,6 +60,9 @@ impl App {
         ));
         sessions.restore_sessions().await;
 
+        let forward_task =
+            crate::forward::spawn(Arc::clone(&services.forwarding), Arc::clone(&events));
+
         let context = AppContext {
             config,
             paths,
@@ -69,6 +72,7 @@ impl App {
             scheduler,
             sessions,
             services,
+            forward_task,
         };
 
         context
@@ -94,6 +98,7 @@ impl App {
     /// 按顺序关闭：调度器 → Telegram 客户端 → 事件通知 → 数据库。
     pub async fn shutdown(&self) -> Result<(), CoreError> {
         tracing::info!("开始关闭应用");
+        self.context.forward_task.abort();
         self.context.scheduler.shutdown();
 
         for (account_id, client) in self.context.clients.snapshot() {

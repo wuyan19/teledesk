@@ -15,6 +15,7 @@ teledesk-infrastructure.workspace = true
 teledesk-scheduler.workspace = true
 teledesk-storage.workspace = true
 teledesk-telegram-adapter.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true

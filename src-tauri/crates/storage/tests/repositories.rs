@@ -199,6 +199,7 @@ async fn forward_mapping_and_log_roundtrip() {
         message_id: MessageId(1),
         target_chat_id: ChatId(-200),
         status: ForwardStatus::Succeeded,
+        attempt: 1,
         error: None,
         attempted_at: now,
     };
@@ -212,6 +213,19 @@ async fn forward_mapping_and_log_roundtrip() {
         .expect("列出转发记录应成功");
     assert_eq!(logs.len(), 1);
     assert_eq!(logs[0].status, ForwardStatus::Succeeded);
+    assert_eq!(logs[0].attempt, 1);
+    assert!(
+        repository
+            .has_delivered(mapping.id, MessageId(1), ChatId(-200))
+            .await
+            .expect("去重查询应成功")
+    );
+    assert!(
+        !repository
+            .has_delivered(mapping.id, MessageId(2), ChatId(-200))
+            .await
+            .expect("去重查询应成功")
+    );
 }
 
 #[tokio::test]

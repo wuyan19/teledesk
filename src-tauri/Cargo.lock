@@ -3742,6 +3742,7 @@ dependencies = [
 name = "teledesk-app-core"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "teledesk-application",
  "teledesk-domain",
  "teledesk-event-bus",

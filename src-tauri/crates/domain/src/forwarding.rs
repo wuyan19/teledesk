@@ -191,12 +191,7 @@ pub fn apply_replacements_with_entities(
             );
         }
         if !replacement.url_from.is_empty() {
-            replace_entity_urls(
-                &mut current_entities,
-                &replacement.url_from,
-                &replacement.url_to,
-                replacement.url_use_regex,
-            );
+            replace_url_targets(&mut current, &mut current_entities, replacement);
         }
     }
 
@@ -293,25 +288,83 @@ fn shift(value: u32, delta: i64) -> u32 {
     u32::try_from(shifted.max(0)).unwrap_or(u32::MAX)
 }
 
-/// 改写实体中的隐藏链接地址。
-fn replace_entity_urls(
+/// 改写链接目标：隐藏链接改 entity.url，裸 URL 改可见文本。
+fn replace_url_targets(
+    text: &mut String,
     entities: &mut [MessageEntity],
-    pattern: &str,
-    replacement: &str,
-    use_regex: bool,
+    replacement: &ForwardReplacement,
 ) {
+    // 隐藏链接：目标地址不在文本里，直接改 entity。
     for entity in entities.iter_mut() {
         if let MessageEntityKind::TextUrl { url } = &mut entity.kind {
-            *url = if use_regex {
-                match regex::Regex::new(pattern) {
-                    Ok(regex) => regex.replace_all(url, replacement).into_owned(),
-                    Err(_) => url.clone(),
-                }
-            } else {
-                url.replace(pattern, replacement)
-            };
+            *url = apply_url_rule(url, replacement);
         }
     }
+
+    // 裸 URL：可见文本就是地址，替换文本并同步调整实体。
+    let mut bare_urls: Vec<usize> = entities
+        .iter()
+        .enumerate()
+        .filter(|(_, entity)| matches!(entity.kind, MessageEntityKind::Url))
+        .map(|(index, _)| index)
+        .collect();
+    bare_urls.sort_unstable();
+
+    // 从右往左替换，避免前面的替换影响后面的偏移。
+    for index in bare_urls.into_iter().rev() {
+        let entity = entities[index].clone();
+        let Some((start, end)) = byte_range(text, entity.offset, entity.length) else {
+            continue;
+        };
+        let original = &text[start..end];
+        let updated = apply_url_rule(original, replacement);
+        if updated == original {
+            continue;
+        }
+
+        let match_start = utf16_index(text, start);
+        let match_end = utf16_index(text, end);
+        let replacement_len = utf16_len(&updated);
+        let delta = replacement_len as i64 - (match_end - match_start) as i64;
+        for item in entities.iter_mut() {
+            adjust_entity(item, match_start, match_end, replacement_len, delta);
+        }
+        text.replace_range(start..end, &updated);
+    }
+}
+
+fn apply_url_rule(url: &str, replacement: &ForwardReplacement) -> String {
+    if replacement.url_use_regex {
+        match regex::Regex::new(&replacement.url_from) {
+            Ok(regex) => regex
+                .replace_all(url, replacement.url_to.as_str())
+                .into_owned(),
+            Err(_) => url.to_owned(),
+        }
+    } else {
+        url.replace(&replacement.url_from, &replacement.url_to)
+    }
+}
+
+/// 把 UTF-16 的 offset/length 转成字节区间。
+fn byte_range(text: &str, offset: u32, length: u32) -> Option<(usize, usize)> {
+    let start = byte_index(text, offset)?;
+    let end = byte_index(text, offset.saturating_add(length))?;
+    Some((start, end))
+}
+
+fn byte_index(text: &str, target: u32) -> Option<usize> {
+    let mut utf16 = 0_u32;
+    for (byte, character) in text.char_indices() {
+        if utf16 == target {
+            return Some(byte);
+        }
+        utf16 = utf16.saturating_add(character.len_utf16() as u32);
+        if utf16 > target {
+            return None;
+        }
+    }
+    (utf16 == target).then_some(text.len())
 }
 
 fn utf16_len(value: &str) -> u32 {
@@ -488,6 +541,29 @@ mod tests {
                 url: "https://t.me/example?start=MY001".to_owned()
             }
         );
+    }
+
+    #[test]
+    fn replaces_bare_url_text() {
+        let text = "https://t.me/xhcxfbot?start=A000001";
+        let length = text.encode_utf16().count() as u32;
+        let entities = vec![MessageEntity {
+            offset: 0,
+            length,
+            kind: MessageEntityKind::Url,
+        }];
+        let replacements = vec![link_rule("xhcxfbot", "examplebot", false)];
+
+        let (updated, updated_entities) =
+            apply_replacements_with_entities(text, &entities, &replacements);
+
+        assert_eq!(updated, "https://t.me/examplebot?start=A000001");
+        assert_eq!(updated_entities[0].offset, 0);
+        assert_eq!(
+            updated_entities[0].length,
+            updated.encode_utf16().count() as u32
+        );
+        assert_eq!(updated_entities[0].kind, MessageEntityKind::Url);
     }
 
     #[test]

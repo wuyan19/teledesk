@@ -956,9 +956,11 @@ fn parse_message(message: &Value, account_id: AccountId) -> Option<Message> {
         OffsetDateTime::from_unix_timestamp(date).ok()?,
     );
     parsed.media = parse_media(content);
+    // TDLib 会把超出 JavaScript 安全整数范围的 int64 序列化成字符串，
+    // 相册 ID 正是这种随机 64 位值，必须同时接受数字与字符串。
     parsed.media_album_id = message
         .get("media_album_id")
-        .and_then(Value::as_i64)
+        .and_then(json_i64)
         .unwrap_or_default();
     Some(parsed)
 }
@@ -1071,6 +1073,13 @@ fn parse_media(content: &Value) -> Option<MessageMedia> {
     }
 
     Some(media)
+}
+
+/// 读取 int64；兼容 TDLib 对超出 JS 安全范围的值使用字符串的写法。
+fn json_i64(value: &Value) -> Option<i64> {
+    value
+        .as_i64()
+        .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
 }
 
 /// 读取嵌套 JSON 字段。
@@ -1256,7 +1265,7 @@ mod tests {
             "chat_id": -100,
             "date": 1_700_000_000,
             "sender_id": { "@type": "messageSenderUser", "user_id": 42 },
-            "media_album_id": 123456789,
+            "media_album_id": "-3999940459684477184",
             "content": {
                 "@type": "messageText",
                 "text": { "text": "你好" }
@@ -1266,7 +1275,10 @@ mod tests {
         assert_eq!(message.kind, MessageKind::Text);
         assert_eq!(message.text.as_deref(), Some("你好"));
         assert_eq!(message.sender_id, Some(UserId(42)));
-        assert_eq!(message.media_album_id, 123_456_789);
+        assert_eq!(
+            message.media_album_id, -3_999_940_459_684_477_184,
+            "TDLib 的相册 ID 可能是字符串"
+        );
 
         let photo = json!({
             "id": 11,

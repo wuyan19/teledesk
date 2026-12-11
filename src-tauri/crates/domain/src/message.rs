@@ -24,6 +24,9 @@ pub struct Message {
     /// 媒体元数据；纯文本消息为空。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub media: Option<MessageMedia>,
+    /// 相册（媒体组）标识；0 表示不属于相册。
+    #[serde(default)]
+    pub media_album_id: i64,
     /// 发送时间。
     #[serde(with = "crate::timestamp")]
     pub sent_at: OffsetDateTime,
@@ -81,6 +84,7 @@ impl Message {
             kind,
             text,
             media: None,
+            media_album_id: 0,
             sent_at,
         }
     }

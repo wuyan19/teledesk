@@ -624,7 +624,8 @@ async fn drive_session(
                 if let Err(error) = messages.append(&message).await {
                     tracing::warn!(%account_id, %error, "消息索引写入失败");
                 }
-                if let Err(error) = events.publish_domain_event(DomainEvent::NewMessage { message })
+                if let Err(error) =
+                    events.publish_domain_event(DomainEvent::NewMessage { message: *message })
                 {
                     tracing::warn!(%account_id, %error, "发布新消息事件失败");
                 }

@@ -116,8 +116,8 @@ pub enum TdlibUpdate {
     },
     /// 收到新消息。
     NewMessage {
-        /// 已映射为领域模型的消息。
-        message: Message,
+        /// 已映射为领域模型的消息；装箱以缩小更新枚举的体积。
+        message: Box<Message>,
     },
 }
 
@@ -526,22 +526,28 @@ impl TdlibClient {
         Ok(path.to_owned())
     }
 
-    /// 转发一条消息到目标会话。
+    /// 转发一组消息到目标会话。
+    ///
+    /// 相册必须把同组的多个消息 ID 放在同一次 `forwardMessages` 请求中，
+    /// 否则 Telegram 会把它们拆成多条独立消息。
     ///
     /// `send_copy` 为 true 时按「复制内容后重新发送」处理：不保留转发来源，
     /// 但媒体仍由 Telegram 复制，不会重新上传。`false` 为原生转发。
-    pub async fn forward_message(
+    pub async fn forward_messages(
         &self,
         target_chat_id: ChatId,
         source_chat_id: ChatId,
-        message_id: MessageId,
+        message_ids: &[MessageId],
         send_copy: bool,
     ) -> Result<(), TelegramError> {
+        if message_ids.is_empty() {
+            return Ok(());
+        }
         self.request(json!({
             "@type": "forwardMessages",
             "chat_id": target_chat_id.0,
             "from_chat_id": source_chat_id.0,
-            "message_ids": [message_id.0],
+            "message_ids": message_ids.iter().map(|id| id.0).collect::<Vec<_>>(),
             "options": null,
             "send_copy": send_copy,
             "remove_caption": false,
@@ -716,7 +722,9 @@ fn parse_update(value: &Value, account_id: AccountId) -> Option<TdlibUpdate> {
         }
         "updateNewMessage" => {
             let message = value.get("message")?;
-            parse_message(message, account_id).map(|message| TdlibUpdate::NewMessage { message })
+            parse_message(message, account_id).map(|message| TdlibUpdate::NewMessage {
+                message: Box::new(message),
+            })
         }
         _ => None,
     }
@@ -948,6 +956,10 @@ fn parse_message(message: &Value, account_id: AccountId) -> Option<Message> {
         OffsetDateTime::from_unix_timestamp(date).ok()?,
     );
     parsed.media = parse_media(content);
+    parsed.media_album_id = message
+        .get("media_album_id")
+        .and_then(Value::as_i64)
+        .unwrap_or_default();
     Some(parsed)
 }
 
@@ -1244,6 +1256,7 @@ mod tests {
             "chat_id": -100,
             "date": 1_700_000_000,
             "sender_id": { "@type": "messageSenderUser", "user_id": 42 },
+            "media_album_id": 123456789,
             "content": {
                 "@type": "messageText",
                 "text": { "text": "你好" }
@@ -1253,6 +1266,7 @@ mod tests {
         assert_eq!(message.kind, MessageKind::Text);
         assert_eq!(message.text.as_deref(), Some("你好"));
         assert_eq!(message.sender_id, Some(UserId(42)));
+        assert_eq!(message.media_album_id, 123_456_789);
 
         let photo = json!({
             "id": 11,

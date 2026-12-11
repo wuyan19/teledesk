@@ -50,6 +50,26 @@ fn message(account_id: AccountId, text: &str) -> Message {
     )
 }
 
+fn album_message(
+    account_id: AccountId,
+    id: i64,
+    album_id: i64,
+    kind: MessageKind,
+    text: &str,
+) -> Message {
+    let mut message = Message::new(
+        MessageId(id),
+        ChatId(-100),
+        account_id,
+        Some(UserId(42)),
+        kind,
+        Some(text.to_owned()),
+        OffsetDateTime::now_utc(),
+    );
+    message.media_album_id = album_id;
+    message
+}
+
 fn service(storage: &SqliteStorage) -> ForwardService {
     ForwardService::new(
         Arc::new(storage.forward()),
@@ -128,6 +148,7 @@ async fn skips_target_with_successful_delivery() {
             target_chat_id: ChatId(-200),
             status: ForwardStatus::Succeeded,
             attempt: 1,
+            media_album_id: 0,
             error: None,
             attempted_at: OffsetDateTime::now_utc(),
         })
@@ -285,6 +306,78 @@ async fn rejects_cyclic_mapping_graph() {
         )
         .await
         .expect("汇聚映射不构成环路，应允许");
+}
+
+#[tokio::test]
+async fn dispatches_album_once_and_dedupes_by_album() {
+    let storage = storage().await;
+    let account = account();
+    storage
+        .accounts()
+        .save(&account)
+        .await
+        .expect("保存账号应成功");
+    let service = service(&storage);
+    let mapping = service
+        .create_mapping(
+            account.id,
+            ChatId(-100),
+            vec![ChatId(-200)],
+            ForwardStrategy::Native,
+            ForwardFilters::default(),
+        )
+        .await
+        .expect("创建映射应成功");
+
+    let photo = album_message(account.id, 10, 88, MessageKind::Photo, "相册说明");
+    let video = album_message(account.id, 11, 88, MessageKind::Video, "");
+    service
+        .dispatch_album(&[photo, video])
+        .await
+        .expect("相册调度应完成");
+
+    let logs = service
+        .list_logs(mapping.id, 10)
+        .await
+        .expect("读取日志应成功");
+    assert_eq!(logs.len(), 1, "相册应只记录一次投递：{logs:?}");
+    assert_eq!(logs[0].message_id, MessageId(10));
+    assert_eq!(logs[0].media_album_id, 88);
+
+    // 模拟相册已经成功投递；晚到的同组消息不应再次转发。
+    storage
+        .forward()
+        .append_log(&ForwardLog {
+            id: Uuid::new_v4(),
+            mapping_id: mapping.id,
+            account_id: account.id,
+            source_chat_id: ChatId(-100),
+            message_id: MessageId(10),
+            media_album_id: 88,
+            target_chat_id: ChatId(-200),
+            status: ForwardStatus::Succeeded,
+            attempt: 1,
+            error: None,
+            attempted_at: OffsetDateTime::now_utc(),
+        })
+        .await
+        .expect("写入相册成功记录应成功");
+
+    let late = album_message(account.id, 12, 88, MessageKind::Photo, "");
+    service
+        .dispatch_album(&[late])
+        .await
+        .expect("晚到消息调度应完成");
+
+    let logs = service
+        .list_logs(mapping.id, 10)
+        .await
+        .expect("读取日志应成功");
+    assert!(
+        logs.iter()
+            .any(|log| log.status == ForwardStatus::Duplicate && log.media_album_id == 88),
+        "应按相册识别重复：{logs:?}"
+    );
 }
 
 #[tokio::test]

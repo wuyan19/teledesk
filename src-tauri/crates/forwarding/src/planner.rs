@@ -20,8 +20,12 @@ pub struct ForwardPlan {
     pub account_id: AccountId,
     /// 源会话。
     pub source_chat_id: ChatId,
-    /// 源消息。
+    /// 源消息；相册取组内最小消息 ID 作为代表。
     pub message_id: MessageId,
+    /// 本次要转发的消息 ID；相册包含同组全部消息。
+    pub message_ids: Vec<MessageId>,
+    /// 相册标识；0 表示单条消息。
+    pub media_album_id: i64,
     /// 目标会话。
     pub target_chat_ids: Vec<ChatId>,
     /// 转发策略。
@@ -52,6 +56,28 @@ impl ForwardPlanner {
     /// 计算一条消息应产生的转发计划。
     #[must_use]
     pub fn plan(&self, message: &Message, mappings: &[ForwardMapping]) -> Vec<ForwardPlan> {
+        self.plan_batch(std::slice::from_ref(message), mappings)
+    }
+
+    /// 计算一组消息（单条或相册）应产生的转发计划。
+    ///
+    /// 相册按一个整体匹配过滤条件并一次性转发，避免被拆成多条消息。
+    #[must_use]
+    pub fn plan_batch(
+        &self,
+        messages: &[Message],
+        mappings: &[ForwardMapping],
+    ) -> Vec<ForwardPlan> {
+        let Some(first) = messages.first() else {
+            return Vec::new();
+        };
+        let representative = messages
+            .iter()
+            .min_by_key(|message| message.id.0)
+            .unwrap_or(first);
+        let mut message_ids: Vec<MessageId> = messages.iter().map(|message| message.id).collect();
+        message_ids.sort();
+
         let mut seen = self.seen();
         if seen.len() >= MAX_SEEN {
             seen.clear();
@@ -59,16 +85,18 @@ impl ForwardPlanner {
         mappings
             .iter()
             .filter(|mapping| mapping.status == MappingStatus::Enabled)
-            .filter(|mapping| mapping.account_id == message.account_id)
-            .filter(|mapping| mapping.source_chat_id == message.chat_id)
+            .filter(|mapping| mapping.account_id == first.account_id)
+            .filter(|mapping| mapping.source_chat_id == first.chat_id)
             .filter(|mapping| !mapping.target_chat_ids.is_empty())
-            .filter(|mapping| accepts(&mapping.filters, message))
-            .filter(|mapping| seen.insert((mapping.id, message.id)))
+            .filter(|mapping| accepts(&mapping.filters, messages))
+            .filter(|mapping| seen.insert((mapping.id, representative.id)))
             .map(|mapping| ForwardPlan {
                 mapping_id: mapping.id,
                 account_id: mapping.account_id,
                 source_chat_id: mapping.source_chat_id,
-                message_id: message.id,
+                message_id: representative.id,
+                message_ids: message_ids.clone(),
+                media_album_id: representative.media_album_id,
                 target_chat_ids: mapping.target_chat_ids.clone(),
                 strategy: mapping.strategy,
                 replacements: mapping.filters.replacements.clone(),
@@ -83,32 +111,42 @@ impl ForwardPlanner {
     }
 }
 
-/// 判断消息是否满足过滤条件；空集合表示该维度不限制。
-fn accepts(filters: &ForwardFilters, message: &Message) -> bool {
-    if !filters.message_kinds.is_empty() && !filters.message_kinds.contains(&message.kind) {
+/// 判断一组消息（单条或相册）是否满足过滤条件；空集合表示该维度不限制。
+fn accepts(filters: &ForwardFilters, messages: &[Message]) -> bool {
+    // 相册只要有一条媒体类型命中即整体通过。
+    if !filters.message_kinds.is_empty()
+        && !messages
+            .iter()
+            .any(|message| filters.message_kinds.contains(&message.kind))
+    {
         return false;
     }
 
-    match message.sender_id {
-        Some(sender_id) => {
-            if filters.excluded_sender_ids.contains(&sender_id) {
-                return false;
-            }
-            if !filters.included_sender_ids.is_empty()
-                && !filters.included_sender_ids.contains(&sender_id)
-            {
-                return false;
-            }
-        }
-        None => {
-            if !filters.included_sender_ids.is_empty() {
-                return false;
-            }
-        }
+    let senders: Vec<_> = messages
+        .iter()
+        .filter_map(|message| message.sender_id)
+        .collect();
+    if senders
+        .iter()
+        .any(|sender_id| filters.excluded_sender_ids.contains(sender_id))
+    {
+        return false;
+    }
+    if !filters.included_sender_ids.is_empty()
+        && !senders
+            .iter()
+            .all(|sender_id| filters.included_sender_ids.contains(sender_id))
+    {
+        return false;
     }
 
     if !filters.keywords.is_empty() {
-        let text = message.text.as_deref().unwrap_or_default().to_lowercase();
+        let text = messages
+            .iter()
+            .filter_map(|message| message.text.as_deref())
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
         if !filters
             .keywords
             .iter()
@@ -143,6 +181,26 @@ mod tests {
         )
     }
 
+    fn album_item(
+        id: i64,
+        kind: MessageKind,
+        text: &str,
+        album_id: i64,
+        account_id: AccountId,
+    ) -> Message {
+        let mut message = Message::new(
+            MessageId(id),
+            ChatId(-100),
+            account_id,
+            Some(UserId(42)),
+            kind,
+            Some(text.to_owned()),
+            OffsetDateTime::now_utc(),
+        );
+        message.media_album_id = album_id;
+        message
+    }
+
     fn mapping(account_id: AccountId, filters: ForwardFilters) -> ForwardMapping {
         ForwardMapping {
             id: MappingId::new(),
@@ -167,6 +225,32 @@ mod tests {
 
         assert_eq!(plans.len(), 1);
         assert_eq!(plans[0].target_chat_ids, vec![ChatId(-200), ChatId(-300)]);
+    }
+
+    #[test]
+    fn plans_album_as_single_batch() {
+        let account = AccountId::new();
+        let photo = album_item(10, MessageKind::Photo, "相册说明", 99, account);
+        let video = album_item(11, MessageKind::Video, "", 99, account);
+        let mapping = mapping(
+            account,
+            ForwardFilters {
+                keywords: vec!["说明".to_owned()],
+                message_kinds: vec![MessageKind::Photo],
+                ..ForwardFilters::default()
+            },
+        );
+        let planner = ForwardPlanner::new();
+
+        let plans = planner.plan_batch(&[photo, video], &[mapping]);
+
+        assert_eq!(plans.len(), 1);
+        assert_eq!(plans[0].message_id, MessageId(10));
+        assert_eq!(
+            plans[0].message_ids,
+            vec![MessageId(10), MessageId(11)],
+            "相册应作为一个批次转发"
+        );
     }
 
     #[test]

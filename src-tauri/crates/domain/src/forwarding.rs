@@ -110,8 +110,11 @@ pub struct ForwardLog {
     pub account_id: AccountId,
     /// 源会话。
     pub source_chat_id: ChatId,
-    /// 源消息。
+    /// 源消息；相册取组内最小消息 ID 作为代表。
     pub message_id: MessageId,
+    /// 相册（媒体组）标识；0 表示单条消息。
+    #[serde(default)]
+    pub media_album_id: i64,
     /// 目标会话。
     pub target_chat_id: ChatId,
     /// 执行结果。

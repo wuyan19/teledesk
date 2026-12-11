@@ -102,7 +102,9 @@ export function ForwardLogList({ mappingId, chats }: ForwardLogListProps) {
                       {chatTitle(chats, log.targetChatId)}
                     </td>
                     <td className="px-3 py-2 font-mono text-[10px] text-muted">
-                      #{log.messageId}
+                      {log.mediaAlbumId !== 0
+                        ? `相册 #${log.mediaAlbumId}`
+                        : `#${log.messageId}`}
                     </td>
                     <td className="max-w-[240px] truncate px-5 py-2 text-muted">
                       {log.error ?? "—"}

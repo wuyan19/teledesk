@@ -7,7 +7,7 @@ use std::time::Duration;
 use teledesk_domain::{
     AccountId, ChatId, DomainError, DomainEvent, ForwardFilters, ForwardLog, ForwardMapping,
     ForwardReplacement, ForwardRepository, ForwardStatus, ForwardStrategy, MappingId,
-    MappingStatus, Message, MessageId, MessageKind,
+    MappingStatus, Message, MessageKind,
 };
 use teledesk_event_bus::EventBus;
 use teledesk_forwarding::{ForwardPlan, ForwardPlanner};
@@ -182,10 +182,23 @@ impl ForwardService {
     }
 
     /// 处理一条新消息：计算计划并逐个目标执行。
-    ///
-    /// 单个目标的失败只记录日志与事件，不会中断同一条消息的其他目标。
     pub async fn dispatch(&self, message: &Message) -> Result<(), AppError> {
-        let plans = self.plan(message).await?;
+        self.dispatch_batch(std::slice::from_ref(message)).await
+    }
+
+    /// 处理一组消息（相册）并一次性转发，避免 Telegram 拆分成多条消息。
+    pub async fn dispatch_album(&self, messages: &[Message]) -> Result<(), AppError> {
+        self.dispatch_batch(messages).await
+    }
+
+    /// 批量调度：单个目标的失败只记录日志与事件，不中断其他目标。
+    async fn dispatch_batch(&self, messages: &[Message]) -> Result<(), AppError> {
+        let Some(first) = messages.first() else {
+            return Ok(());
+        };
+        let mappings = self.mappings.list_mappings(first.account_id).await?;
+        let plans = self.planner.plan_batch(messages, &mappings);
+
         for plan in plans {
             if let Err(error) = self
                 .events
@@ -198,11 +211,21 @@ impl ForwardService {
             }
 
             for target_chat_id in plan.target_chat_ids.clone() {
-                let delivered = match self
-                    .mappings
-                    .has_delivered(plan.mapping_id, message.id, target_chat_id)
-                    .await
-                {
+                let lookup = if plan.media_album_id != 0 {
+                    self.mappings
+                        .has_delivered_album(
+                            plan.mapping_id,
+                            plan.source_chat_id,
+                            plan.media_album_id,
+                            target_chat_id,
+                        )
+                        .await
+                } else {
+                    self.mappings
+                        .has_delivered(plan.mapping_id, plan.message_id, target_chat_id)
+                        .await
+                };
+                let delivered = match lookup {
                     Ok(delivered) => delivered,
                     Err(error) => {
                         // 查询失败时不能证明已投递，继续尝试但保留告警；
@@ -212,28 +235,20 @@ impl ForwardService {
                     }
                 };
                 if delivered {
-                    self.record(
-                        message,
-                        &plan,
-                        target_chat_id,
-                        ForwardStatus::Duplicate,
-                        0,
-                        None,
-                    )
-                    .await;
+                    self.record(&plan, target_chat_id, ForwardStatus::Duplicate, 0, None)
+                        .await;
                     continue;
                 }
-                self.deliver(message, &plan, target_chat_id).await;
+                self.deliver(messages, &plan, target_chat_id).await;
             }
         }
         Ok(())
     }
 
     /// 向单个目标投递，失败按策略重试。
-    async fn deliver(&self, message: &Message, plan: &ForwardPlan, target_chat_id: ChatId) {
+    async fn deliver(&self, messages: &[Message], plan: &ForwardPlan, target_chat_id: ChatId) {
         let Some(client) = self.clients.get(plan.account_id) else {
             self.record(
-                message,
                 plan,
                 target_chat_id,
                 ForwardStatus::Failed,
@@ -241,16 +256,15 @@ impl ForwardService {
                 Some("账号未连接"),
             )
             .await;
-            self.publish_failed(plan, message.id, target_chat_id, "账号未连接");
+            self.publish_failed(plan, target_chat_id, "账号未连接");
             return;
         };
 
         let mut last_error = String::new();
         for attempt in 1..=MAX_ATTEMPTS {
-            match send_once(&client, message, plan, target_chat_id).await {
+            match send_once(&client, messages, plan, target_chat_id).await {
                 Ok(()) => {
                     self.record(
-                        message,
                         plan,
                         target_chat_id,
                         ForwardStatus::Succeeded,
@@ -262,7 +276,7 @@ impl ForwardService {
                         self.events
                             .publish_domain_event(DomainEvent::ForwardCompleted {
                                 mapping_id: plan.mapping_id,
-                                message_id: message.id,
+                                message_id: plan.message_id,
                                 target_chat_id,
                             })
                     {
@@ -274,14 +288,14 @@ impl ForwardService {
                     last_error = error.to_string();
                     tracing::warn!(
                         mapping_id = %plan.mapping_id,
-                        message_id = message.id.0,
+                        message_id = plan.message_id.0,
+                        media_album_id = plan.media_album_id,
                         target_chat_id = target_chat_id.0,
                         attempt,
                         %error,
                         "转发尝试失败"
                     );
                     self.record(
-                        message,
                         plan,
                         target_chat_id,
                         ForwardStatus::Failed,
@@ -296,21 +310,15 @@ impl ForwardService {
             }
         }
 
-        self.publish_failed(plan, message.id, target_chat_id, &last_error);
+        self.publish_failed(plan, target_chat_id, &last_error);
     }
 
-    fn publish_failed(
-        &self,
-        plan: &ForwardPlan,
-        message_id: MessageId,
-        target_chat_id: ChatId,
-        reason: &str,
-    ) {
+    fn publish_failed(&self, plan: &ForwardPlan, target_chat_id: ChatId, reason: &str) {
         if let Err(error) = self
             .events
             .publish_domain_event(DomainEvent::ForwardFailed {
                 mapping_id: plan.mapping_id,
-                message_id,
+                message_id: plan.message_id,
                 target_chat_id,
                 reason: reason.to_owned(),
             })
@@ -322,7 +330,6 @@ impl ForwardService {
     /// 写入一条转发记录；日志写入失败只告警，不影响执行结果。
     async fn record(
         &self,
-        message: &Message,
         plan: &ForwardPlan,
         target_chat_id: ChatId,
         status: ForwardStatus,
@@ -333,8 +340,9 @@ impl ForwardService {
             id: Uuid::new_v4(),
             mapping_id: plan.mapping_id,
             account_id: plan.account_id,
-            source_chat_id: message.chat_id,
-            message_id: message.id,
+            source_chat_id: plan.source_chat_id,
+            message_id: plan.message_id,
+            media_album_id: plan.media_album_id,
             target_chat_id,
             status,
             attempt,
@@ -350,20 +358,28 @@ impl ForwardService {
 /// 执行一次投递（不重试）。
 async fn send_once(
     client: &TdlibClient,
-    message: &Message,
+    messages: &[Message],
     plan: &ForwardPlan,
     target_chat_id: ChatId,
 ) -> Result<(), AppError> {
     match plan.strategy {
         ForwardStrategy::Native => {
             client
-                .forward_message(target_chat_id, message.chat_id, message.id, false)
+                .forward_messages(
+                    target_chat_id,
+                    plan.source_chat_id,
+                    &plan.message_ids,
+                    false,
+                )
                 .await?;
         }
         ForwardStrategy::Copy => {
-            // 文本替换只能作用于纯文本；媒体与说明文字走 Telegram 的复制转发，
-            // 避免重新上传或丢失媒体。
-            if !plan.replacements.is_empty() && message.kind == MessageKind::Text {
+            // 文本替换只能作用于单条纯文本消息；相册必须整组复制转发，
+            // 否则会丢失媒体或把说明文字单独发成一条。
+            if let [message] = messages
+                && !plan.replacements.is_empty()
+                && message.kind == MessageKind::Text
+            {
                 let original = message.text.as_deref().unwrap_or_default();
                 let replaced = apply_replacements(original, &plan.replacements);
                 if !replaced.trim().is_empty() {
@@ -372,7 +388,7 @@ async fn send_once(
                 }
             }
             client
-                .forward_message(target_chat_id, message.chat_id, message.id, true)
+                .forward_messages(target_chat_id, plan.source_chat_id, &plan.message_ids, true)
                 .await?;
         }
     }

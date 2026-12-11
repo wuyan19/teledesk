@@ -121,6 +121,14 @@ pub trait ForwardRepository: Send + Sync {
         message_id: MessageId,
         target_chat_id: ChatId,
     ) -> Result<bool, DomainError>;
+    /// 相册是否已成功投递到目标会话。
+    async fn has_delivered_album(
+        &self,
+        mapping_id: MappingId,
+        source_chat_id: ChatId,
+        media_album_id: i64,
+        target_chat_id: ChatId,
+    ) -> Result<bool, DomainError>;
 }
 
 /// 自动化规则仓储。

@@ -10,20 +10,22 @@ use teledesk_domain::{
 use crate::convert::{from_json, from_millis, storage_error, to_json, to_millis, uuid_from_str};
 
 const SELECT_BY_CHAT: &str = "SELECT account_id, chat_id, message_id, sender_id, kind, text, media, \
-     sent_at FROM messages WHERE account_id = ? AND chat_id = ? ORDER BY sent_at DESC LIMIT ?";
+     media_album_id, sent_at FROM messages WHERE account_id = ? AND chat_id = ? \
+     ORDER BY sent_at DESC LIMIT ?";
 const SELECT_ONE: &str = "SELECT account_id, chat_id, message_id, sender_id, kind, text, media, \
-     sent_at FROM messages WHERE account_id = ? AND chat_id = ? AND message_id = ?";
-const SEARCH: &str = "SELECT account_id, chat_id, message_id, sender_id, kind, text, media, sent_at \
-     FROM messages WHERE account_id = ? AND chat_id = ? AND text LIKE '%' || ? || '%' \
-     ORDER BY sent_at DESC LIMIT ?";
+     media_album_id, sent_at FROM messages WHERE account_id = ? AND chat_id = ? AND message_id = ?";
+const SEARCH: &str = "SELECT account_id, chat_id, message_id, sender_id, kind, text, media, \
+     media_album_id, sent_at FROM messages WHERE account_id = ? AND chat_id = ? \
+     AND text LIKE '%' || ? || '%' ORDER BY sent_at DESC LIMIT ?";
 const SEARCH_ACCOUNT: &str = "SELECT account_id, chat_id, message_id, sender_id, kind, text, media, \
-     sent_at FROM messages WHERE account_id = ? AND text LIKE '%' || ? || '%' \
-     ORDER BY sent_at DESC LIMIT ?";
+     media_album_id, sent_at FROM messages WHERE account_id = ? \
+     AND text LIKE '%' || ? || '%' ORDER BY sent_at DESC LIMIT ?";
 const UPSERT: &str = "INSERT INTO messages (account_id, chat_id, message_id, sender_id, kind, text, \
-     media, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) \
+     media, media_album_id, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) \
      ON CONFLICT(account_id, chat_id, message_id) \
      DO UPDATE SET sender_id = excluded.sender_id, kind = excluded.kind, text = excluded.text, \
-     media = excluded.media, sent_at = excluded.sent_at";
+     media = excluded.media, media_album_id = excluded.media_album_id, \
+     sent_at = excluded.sent_at";
 
 /// SQLite 消息仓储。
 #[derive(Debug, Clone)]
@@ -48,6 +50,7 @@ struct MessageRow {
     kind: String,
     text: Option<String>,
     media: Option<String>,
+    media_album_id: i64,
     sent_at: i64,
 }
 
@@ -67,6 +70,7 @@ impl TryFrom<MessageRow> for Message {
                 .as_deref()
                 .map(from_json::<MessageMedia>)
                 .transpose()?,
+            media_album_id: row.media_album_id,
             sent_at: from_millis(row.sent_at)?,
         })
     }
@@ -83,6 +87,7 @@ impl MessageRepository for SqliteMessageRepository {
             .bind(message_kind_to_str(message.kind))
             .bind(&message.text)
             .bind(message.media.as_ref().map(to_json).transpose()?)
+            .bind(message.media_album_id)
             .bind(to_millis(message.sent_at))
             .execute(&self.pool)
             .await

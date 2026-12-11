@@ -118,6 +118,7 @@ async fn chat_detail_and_message_media_roundtrip() {
             performer: None,
             emoji: None,
         }),
+        media_album_id: 55,
         sent_at: now,
     };
     storage
@@ -200,6 +201,7 @@ async fn forward_mapping_and_log_roundtrip() {
         target_chat_id: ChatId(-200),
         status: ForwardStatus::Succeeded,
         attempt: 1,
+        media_album_id: 0,
         error: None,
         attempted_at: now,
     };

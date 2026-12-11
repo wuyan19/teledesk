@@ -3752,6 +3752,7 @@ dependencies = [
  "teledesk-storage",
  "teledesk-telegram-adapter",
  "thiserror 2.0.21",
+ "time",
  "tokio",
  "tracing",
 ]

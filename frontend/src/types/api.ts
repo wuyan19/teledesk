@@ -132,6 +132,8 @@ export interface Message {
   kind: MessageKind;
   text: string | null;
   media?: MessageMedia | null;
+  /** 相册（媒体组）标识；0 表示单条消息。 */
+  mediaAlbumId: number;
   sentAt: string;
 }
 
@@ -170,6 +172,8 @@ export interface ForwardLog {
   accountId: string;
   sourceChatId: number;
   messageId: number;
+  /** 相册标识；0 表示单条消息。 */
+  mediaAlbumId: number;
   targetChatId: number;
   status: ForwardStatus;
   attempt: number;

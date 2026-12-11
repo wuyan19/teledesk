@@ -130,6 +130,7 @@ Telegram 的 `forwardMessages` 可以整组转发相册并保留分组，但不�
    关闭正则时按字面量替换，开启时按 Rust `regex` 语法替换，替换内容支持 `$1`、`${name}` 捕获组。保存映射时分别编译校验，非法表达式直接拒绝。
 4. 消息模型保存 `formattedText.entities`（偏移为 UTF-16 代码单元）；可见文本替换后同步调整实体区间，编辑时把调整后的实体一并回传，尽量保留隐藏链接、手机号与常见格式。
 5. 编辑失败不回滚、不重新转发（避免重复消息），只在成功的转发日志 `error` 字段记录告警；转发本身仍算成功。只编辑支持说明文字的媒体类型（图片、视频、文件、音频、动画）；替换结果为空时保留原文。
+6. TDLib 的转发/发送请求返回时消息可能仍是 `messageSendingStatePending`，此时的 `message_id` 是本地 ID，直接编辑会得到 `Message not found`。适配层监听 `updateMessageSendSucceeded`，用 `old_message_id` 建立本地 ID → 服务端 ID 的映射；待发送的消息先解析真实 ID 再编辑。
 
 **代价**
 

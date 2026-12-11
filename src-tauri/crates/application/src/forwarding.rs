@@ -25,6 +25,8 @@ const RETRY_DELAY: Duration = Duration::from_millis(800);
 const EDIT_ATTEMPTS: u32 = 3;
 /// 编辑重试的基础等待时间。
 const EDIT_RETRY_DELAY: Duration = Duration::from_millis(400);
+/// 等待 TDLib 把本地消息 ID 换成服务端 ID 的最长时间。
+const MESSAGE_ID_WAIT: Duration = Duration::from_secs(8);
 
 /// 消息转发服务。
 pub struct ForwardService {
@@ -389,6 +391,13 @@ async fn send_once(
         let Some(target_message) = forwarded.get(index).and_then(Option::as_ref) else {
             continue;
         };
+        let target_message_id = if target_message.pending {
+            client
+                .resolve_message_id(target_chat_id, target_message.message_id, MESSAGE_ID_WAIT)
+                .await
+        } else {
+            target_message.message_id
+        };
         let Some(original) = source.text.as_deref().filter(|text| !text.is_empty()) else {
             continue;
         };
@@ -406,7 +415,7 @@ async fn send_once(
         if let Err(error) = edit_target(
             client,
             target_chat_id,
-            target_message.id,
+            target_message_id,
             source.kind,
             &replaced,
             &entities,
@@ -416,7 +425,7 @@ async fn send_once(
             tracing::warn!(
                 mapping_id = %plan.mapping_id,
                 source_message_id = source.id.0,
-                target_message_id = target_message.id.0,
+                target_message_id = target_message_id.0,
                 %error,
                 "转发后替换文字失败"
             );

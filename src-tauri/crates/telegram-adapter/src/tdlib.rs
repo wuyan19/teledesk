@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use teledesk_domain::{
@@ -84,6 +84,15 @@ impl TdlibConfig {
     }
 }
 
+/// 一次转发操作返回的目标消息引用。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForwardedMessage {
+    /// 目标消息标识。消息仍在发送中时这是 TDLib 的本地 ID。
+    pub message_id: MessageId,
+    /// 是否仍在发送中；真正发送成功后 ID 会变化。
+    pub pending: bool,
+}
+
 /// 验证码投递信息，来自 `authorizationStateWaitCode.code_info`。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthCodeInfo {
@@ -137,6 +146,8 @@ pub struct TdlibClient {
     config: TdlibConfig,
     inner: Arc<TdjsonClient>,
     pending: Arc<Mutex<HashMap<String, oneshot::Sender<Value>>>>,
+    /// 发送成功后的本地消息 ID → 服务端消息 ID 映射。
+    sent_ids: Arc<Mutex<HashMap<(i64, i64), i64>>>,
     updates: broadcast::Sender<TdlibUpdate>,
     receiver: Mutex<Option<JoinHandle<()>>>,
     closed: AtomicBool,
@@ -156,6 +167,7 @@ impl TdlibClient {
             config: config.clone(),
             inner,
             pending: Arc::new(Mutex::new(HashMap::new())),
+            sent_ids: Arc::new(Mutex::new(HashMap::new())),
             updates: updates.clone(),
             receiver: Mutex::new(None),
             closed: AtomicBool::new(false),
@@ -539,7 +551,7 @@ impl TdlibClient {
         source_chat_id: ChatId,
         message_ids: &[MessageId],
         send_copy: bool,
-    ) -> Result<Vec<Option<Message>>, TelegramError> {
+    ) -> Result<Vec<Option<ForwardedMessage>>, TelegramError> {
         if message_ids.is_empty() {
             return Ok(Vec::new());
         }
@@ -556,7 +568,8 @@ impl TdlibClient {
             .await?;
 
         // TDLib 按 message_ids 的顺序返回；无法转发的项为 null，保留占位以便
-        // 调用方把源消息与目标消息一一对应。
+        // 调用方把源消息与目标消息一一对应。新消息可能仍处于 pending 状态，
+        // 此时的 message_id 是本地 ID，等服务端确认后才能编辑。
         Ok(response
             .get("messages")
             .and_then(Value::as_array)
@@ -565,14 +578,71 @@ impl TdlibClient {
                     .iter()
                     .map(|message| {
                         if message.is_null() {
-                            None
-                        } else {
-                            parse_message(message, self.config.account_id)
+                            return None;
                         }
+                        let message_id = message.get("id").and_then(json_i64)?;
+                        let pending = message
+                            .get("sending_state")
+                            .is_some_and(|state| !state.is_null());
+                        Some(ForwardedMessage {
+                            message_id: MessageId(message_id),
+                            pending,
+                        })
                     })
                     .collect()
             })
             .unwrap_or_default())
+    }
+
+    /// 等待 TDLib 把本地消息 ID 映射为服务端消息 ID。
+    ///
+    /// 转发/发送请求返回时消息可能仍是 pending；服务端确认后会发
+    /// `updateMessageSendSucceeded`，其中包含本地旧 ID 与真实新 ID。
+    pub async fn resolve_message_id(
+        &self,
+        chat_id: ChatId,
+        local_id: MessageId,
+        timeout: Duration,
+    ) -> MessageId {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Some(real_id) = self
+                .sent_ids
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&(chat_id.0, local_id.0))
+            {
+                return MessageId(real_id);
+            }
+            if Instant::now() >= deadline || self.is_closed() {
+                return local_id;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+
+    /// 记录 `updateMessageSendSucceeded` 的 ID 映射。
+    fn record_sent_message(&self, update: &Value) {
+        let Some(message) = update.get("message") else {
+            return;
+        };
+        let Some(old_id) = update.get("old_message_id").and_then(json_i64) else {
+            return;
+        };
+        let Some(chat_id) = message.get("chat_id").and_then(json_i64) else {
+            return;
+        };
+        let Some(new_id) = message.get("id").and_then(json_i64) else {
+            return;
+        };
+        let mut map = self
+            .sent_ids
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if map.len() >= 1024 {
+            map.clear();
+        }
+        map.insert((chat_id, old_id), new_id);
     }
 
     /// 编辑文本消息的内容。
@@ -758,6 +828,11 @@ fn receive_loop(client: Arc<TdlibClient>) {
             && let Some(sender) = client.pending_guard().remove(extra)
         {
             let _ = sender.send(value);
+            continue;
+        }
+
+        if value.get("@type").and_then(Value::as_str) == Some("updateMessageSendSucceeded") {
+            client.record_sent_message(&value);
             continue;
         }
 

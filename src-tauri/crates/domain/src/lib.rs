@@ -28,7 +28,7 @@ pub use forwarding::{
     MappingStatus,
 };
 pub use ids::{AccountId, ChatId, MappingId, MessageId, RuleId, TaskId, UserId};
-pub use message::{Message, MessageKind};
+pub use message::{Message, MessageKind, MessageMedia};
 pub use phone::normalize_phone;
 pub use ports::{
     AccountRepository, ChatRepository, ContactRepository, EventRepository, ForwardRepository,

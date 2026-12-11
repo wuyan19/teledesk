@@ -3,22 +3,27 @@
 use async_trait::async_trait;
 use sqlx::SqlitePool;
 use teledesk_domain::{
-    AccountId, ChatId, DomainError, Message, MessageId, MessageKind, MessageRepository, UserId,
+    AccountId, ChatId, DomainError, Message, MessageId, MessageKind, MessageMedia,
+    MessageRepository, UserId,
 };
 
-use crate::convert::{from_millis, storage_error, to_millis, uuid_from_str};
+use crate::convert::{from_json, from_millis, storage_error, to_json, to_millis, uuid_from_str};
 
-const SELECT_BY_CHAT: &str = "SELECT account_id, chat_id, message_id, sender_id, kind, text, sent_at \
-     FROM messages WHERE account_id = ? AND chat_id = ? ORDER BY sent_at DESC LIMIT ?";
-const SELECT_ONE: &str = "SELECT account_id, chat_id, message_id, sender_id, kind, text, sent_at \
-     FROM messages WHERE account_id = ? AND chat_id = ? AND message_id = ?";
-const SEARCH: &str = "SELECT account_id, chat_id, message_id, sender_id, kind, text, sent_at \
+const SELECT_BY_CHAT: &str = "SELECT account_id, chat_id, message_id, sender_id, kind, text, media, \
+     sent_at FROM messages WHERE account_id = ? AND chat_id = ? ORDER BY sent_at DESC LIMIT ?";
+const SELECT_ONE: &str = "SELECT account_id, chat_id, message_id, sender_id, kind, text, media, \
+     sent_at FROM messages WHERE account_id = ? AND chat_id = ? AND message_id = ?";
+const SEARCH: &str = "SELECT account_id, chat_id, message_id, sender_id, kind, text, media, sent_at \
      FROM messages WHERE account_id = ? AND chat_id = ? AND text LIKE '%' || ? || '%' \
      ORDER BY sent_at DESC LIMIT ?";
+const SEARCH_ACCOUNT: &str = "SELECT account_id, chat_id, message_id, sender_id, kind, text, media, \
+     sent_at FROM messages WHERE account_id = ? AND text LIKE '%' || ? || '%' \
+     ORDER BY sent_at DESC LIMIT ?";
 const UPSERT: &str = "INSERT INTO messages (account_id, chat_id, message_id, sender_id, kind, text, \
-     sent_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(account_id, chat_id, message_id) \
+     media, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) \
+     ON CONFLICT(account_id, chat_id, message_id) \
      DO UPDATE SET sender_id = excluded.sender_id, kind = excluded.kind, text = excluded.text, \
-     sent_at = excluded.sent_at";
+     media = excluded.media, sent_at = excluded.sent_at";
 
 /// SQLite 消息仓储。
 #[derive(Debug, Clone)]
@@ -42,6 +47,7 @@ struct MessageRow {
     sender_id: Option<i64>,
     kind: String,
     text: Option<String>,
+    media: Option<String>,
     sent_at: i64,
 }
 
@@ -56,6 +62,11 @@ impl TryFrom<MessageRow> for Message {
             sender_id: row.sender_id.map(UserId),
             kind: message_kind_from_str(&row.kind)?,
             text: row.text,
+            media: row
+                .media
+                .as_deref()
+                .map(from_json::<MessageMedia>)
+                .transpose()?,
             sent_at: from_millis(row.sent_at)?,
         })
     }
@@ -71,6 +82,7 @@ impl MessageRepository for SqliteMessageRepository {
             .bind(message.sender_id.map(|sender_id| sender_id.0))
             .bind(message_kind_to_str(message.kind))
             .bind(&message.text)
+            .bind(message.media.as_ref().map(to_json).transpose()?)
             .bind(to_millis(message.sent_at))
             .execute(&self.pool)
             .await
@@ -127,6 +139,22 @@ impl MessageRepository for SqliteMessageRepository {
             .map_err(storage_error)?;
         rows.into_iter().map(Message::try_from).collect()
     }
+
+    async fn search_account(
+        &self,
+        account_id: AccountId,
+        keyword: &str,
+        limit: u32,
+    ) -> Result<Vec<Message>, DomainError> {
+        let rows = sqlx::query_as::<_, MessageRow>(SEARCH_ACCOUNT)
+            .bind(account_id.0.to_string())
+            .bind(keyword)
+            .bind(i64::from(limit))
+            .fetch_all(&self.pool)
+            .await
+            .map_err(storage_error)?;
+        rows.into_iter().map(Message::try_from).collect()
+    }
 }
 
 fn message_kind_to_str(kind: MessageKind) -> &'static str {
@@ -137,6 +165,7 @@ fn message_kind_to_str(kind: MessageKind) -> &'static str {
         MessageKind::File => "file",
         MessageKind::Audio => "audio",
         MessageKind::Voice => "voice",
+        MessageKind::VideoNote => "video_note",
         MessageKind::Animation => "animation",
         MessageKind::Sticker => "sticker",
         MessageKind::Contact => "contact",
@@ -155,6 +184,7 @@ fn message_kind_from_str(value: &str) -> Result<MessageKind, DomainError> {
         "file" => Ok(MessageKind::File),
         "audio" => Ok(MessageKind::Audio),
         "voice" => Ok(MessageKind::Voice),
+        "video_note" => Ok(MessageKind::VideoNote),
         "animation" => Ok(MessageKind::Animation),
         "sticker" => Ok(MessageKind::Sticker),
         "contact" => Ok(MessageKind::Contact),

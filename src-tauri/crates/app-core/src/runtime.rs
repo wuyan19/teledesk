@@ -50,6 +50,7 @@ impl App {
             Arc::new(storage.accounts()),
             Arc::new(storage.chats()),
             Arc::new(storage.messages()),
+            Arc::clone(&clients),
             Arc::clone(&events),
             TelegramSettings {
                 api_id: config.telegram.api_id,
@@ -96,9 +97,8 @@ impl App {
         self.context.scheduler.shutdown();
 
         for (account_id, client) in self.context.clients.snapshot() {
-            if let Err(error) = client.close().await {
-                tracing::warn!(%account_id, %error, "关闭 Telegram Client 失败");
-            }
+            tracing::debug!(%account_id, "关闭 Telegram Client");
+            client.close().await;
         }
         self.context.sessions.close_all().await;
 

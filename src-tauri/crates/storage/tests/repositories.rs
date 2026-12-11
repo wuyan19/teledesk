@@ -1,9 +1,10 @@
 //! 仓储层的 SQLite 集成测试：验证迁移可用、往返转换正确。
 
 use teledesk_domain::{
-    Account, AccountId, AccountRepository, AccountStatus, ChatId, DomainEvent, EventRepository,
-    ForwardFilters, ForwardLog, ForwardMapping, ForwardRepository, ForwardStatus, ForwardStrategy,
-    MappingId, MappingStatus, MessageId, SettingsRepository,
+    Account, AccountId, AccountRepository, AccountStatus, Chat, ChatId, ChatKind, ChatRepository,
+    DomainEvent, EventRepository, ForwardFilters, ForwardLog, ForwardMapping, ForwardRepository,
+    ForwardStatus, ForwardStrategy, MappingId, MappingStatus, Message, MessageId, MessageKind,
+    MessageMedia, MessageRepository, SettingsRepository,
 };
 use teledesk_storage::SqliteStorage;
 use time::OffsetDateTime;
@@ -60,6 +61,86 @@ async fn account_roundtrip() {
             .await
             .expect("查询应成功")
             .is_none()
+    );
+}
+
+#[tokio::test]
+async fn chat_detail_and_message_media_roundtrip() {
+    let storage = storage().await;
+    let account = account();
+    storage
+        .accounts()
+        .save(&account)
+        .await
+        .expect("保存账号应成功");
+
+    let now = now();
+    let chat = Chat {
+        id: ChatId(-1_001_234_567_890),
+        account_id: account.id,
+        kind: ChatKind::Channel,
+        raw_kind: "chatTypeSupergroup".to_owned(),
+        title: "技术频道".to_owned(),
+        username: Some("tech".to_owned()),
+        unread_count: 3,
+        pinned: true,
+        archived: false,
+        description: Some("频道简介".to_owned()),
+        member_count: Some(1234),
+        updated_at: now,
+    };
+    storage.chats().upsert(&chat).await.expect("写入会话应成功");
+    let loaded = storage
+        .chats()
+        .find(account.id, chat.id)
+        .await
+        .expect("读取会话应成功")
+        .expect("会话应存在");
+    assert_eq!(loaded, chat);
+
+    let message = Message {
+        id: MessageId(7),
+        chat_id: chat.id,
+        account_id: account.id,
+        sender_id: None,
+        kind: MessageKind::Photo,
+        text: Some("照片说明".to_owned()),
+        media: Some(MessageMedia {
+            file_id: Some(11),
+            thumbnail_file_id: Some(12),
+            file_name: None,
+            mime_type: Some("image/jpeg".to_owned()),
+            size: Some(2048),
+            duration_seconds: None,
+            width: Some(800),
+            height: Some(600),
+            title: None,
+            performer: None,
+            emoji: None,
+        }),
+        sent_at: now,
+    };
+    storage
+        .messages()
+        .append(&message)
+        .await
+        .expect("写入消息应成功");
+
+    let loaded = storage
+        .messages()
+        .list_by_chat(account.id, chat.id, 10)
+        .await
+        .expect("读取消息应成功");
+    assert_eq!(loaded, vec![message]);
+
+    assert_eq!(
+        storage
+            .messages()
+            .search_account(account.id, "照片", 10)
+            .await
+            .expect("跨会话搜索应成功")
+            .len(),
+        1
     );
 }
 

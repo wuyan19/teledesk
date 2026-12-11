@@ -7,6 +7,7 @@ publish = false
 description = "应用服务与业务用例编排"
 
 [dependencies]
+base64.workspace = true
 teledesk-automation.workspace = true
 teledesk-domain.workspace = true
 teledesk-event-bus.workspace = true

@@ -21,9 +21,43 @@ pub struct Message {
     pub kind: MessageKind,
     /// 文本内容；媒体消息可能为空。
     pub text: Option<String>,
+    /// 媒体元数据；纯文本消息为空。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<MessageMedia>,
     /// 发送时间。
     #[serde(with = "crate::timestamp")]
     pub sent_at: OffsetDateTime,
+}
+
+/// 媒体消息的展示元数据。
+///
+/// 只保留渲染与后续下载所需的字段，不复制 TDLib 原始结构；`file_id` 等原始
+/// 标识保留下来，下载时仍由 Telegram Adapter 解析。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageMedia {
+    /// TDLib 文件标识，用于按需下载。
+    pub file_id: Option<i64>,
+    /// 缩略图文件标识，用于图片预览。
+    pub thumbnail_file_id: Option<i64>,
+    /// 原始文件名。
+    pub file_name: Option<String>,
+    /// MIME 类型。
+    pub mime_type: Option<String>,
+    /// 文件大小（字节）。
+    pub size: Option<u64>,
+    /// 时长（秒），适用于视频、音频、语音与动画。
+    pub duration_seconds: Option<u32>,
+    /// 宽度（像素）。
+    pub width: Option<u32>,
+    /// 高度（像素）。
+    pub height: Option<u32>,
+    /// 音频标题。
+    pub title: Option<String>,
+    /// 音频表演者。
+    pub performer: Option<String>,
+    /// 贴纸对应的 emoji。
+    pub emoji: Option<String>,
 }
 
 impl Message {
@@ -46,6 +80,7 @@ impl Message {
             sender_id,
             kind,
             text,
+            media: None,
             sent_at,
         }
     }
@@ -93,6 +128,8 @@ pub enum MessageKind {
     Audio,
     /// 语音。
     Voice,
+    /// 视频消息（圆形短视频）。
+    VideoNote,
     /// 动画（GIF）。
     Animation,
     /// 贴纸。

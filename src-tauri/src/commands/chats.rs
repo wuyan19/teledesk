@@ -2,7 +2,7 @@
 
 use tauri::State;
 use teledesk_app_core::App;
-use teledesk_domain::{AccountId, Chat, ChatId, Message};
+use teledesk_domain::{AccountId, Chat, ChatId, Message, MessageId};
 
 use crate::commands::CommandError;
 use crate::commands::error::parse_uuid;
@@ -34,6 +34,67 @@ pub async fn list_messages(
         .await?)
 }
 
+/// 读取会话详情（简介、成员数），并刷新本地缓存。
+#[tauri::command]
+pub async fn chat_detail(
+    app: State<'_, App>,
+    account_id: String,
+    chat_id: i64,
+) -> Result<Chat, CommandError> {
+    let account_id = AccountId(parse_uuid(&account_id, "accountId")?);
+    Ok(app
+        .context()
+        .services
+        .chats
+        .detail(account_id, ChatId(chat_id))
+        .await?)
+}
+
+/// 搜索消息；`chat_id` 为空时跨会话搜索。
+#[tauri::command]
+pub async fn message_search(
+    app: State<'_, App>,
+    account_id: String,
+    chat_id: Option<i64>,
+    query: String,
+    limit: Option<u32>,
+) -> Result<Vec<Message>, CommandError> {
+    let account_id = AccountId(parse_uuid(&account_id, "accountId")?);
+    let limit = limit.unwrap_or(30);
+    Ok(match chat_id {
+        Some(chat_id) => {
+            app.context()
+                .services
+                .messages
+                .search(account_id, ChatId(chat_id), &query, limit)
+                .await?
+        }
+        None => {
+            app.context()
+                .services
+                .messages
+                .search_all(account_id, &query, limit)
+                .await?
+        }
+    })
+}
+
+/// 下载媒体缩略图并返回 data URL。
+#[tauri::command]
+pub async fn media_thumbnail(
+    app: State<'_, App>,
+    account_id: String,
+    file_id: i64,
+) -> Result<String, CommandError> {
+    let account_id = AccountId(parse_uuid(&account_id, "accountId")?);
+    Ok(app
+        .context()
+        .services
+        .messages
+        .thumbnail(account_id, file_id)
+        .await?)
+}
+
 /// 从 Telegram 同步会话列表。
 #[tauri::command]
 pub async fn chat_sync(
@@ -56,12 +117,18 @@ pub async fn message_sync(
     account_id: String,
     chat_id: i64,
     limit: Option<u32>,
+    from_message_id: Option<i64>,
 ) -> Result<Vec<Message>, CommandError> {
     let account_id = AccountId(parse_uuid(&account_id, "accountId")?);
     Ok(app
         .context()
         .sessions
-        .sync_history(account_id, ChatId(chat_id), limit.unwrap_or(50))
+        .sync_history(
+            account_id,
+            ChatId(chat_id),
+            limit.unwrap_or(50),
+            from_message_id.map(MessageId),
+        )
         .await?)
 }
 

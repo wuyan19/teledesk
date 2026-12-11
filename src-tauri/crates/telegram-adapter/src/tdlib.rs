@@ -11,7 +11,10 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use teledesk_domain::{AccountId, Chat, ChatId, ChatKind, Message, MessageId, MessageKind, UserId};
+use teledesk_domain::{
+    AccountId, Chat, ChatId, ChatKind, Contact, Message, MessageId, MessageKind, MessageMedia,
+    UserId,
+};
 use time::OffsetDateTime;
 use tokio::sync::{broadcast, oneshot};
 use tracing::{debug, warn};
@@ -311,18 +314,21 @@ impl TdlibClient {
         Ok(chats)
     }
 
-    /// 读取会话最近的历史消息（TDLib 顺序为从新到旧）。
+    /// 读取会话历史消息（TDLib 顺序为从新到旧）。
+    ///
+    /// `from_message_id` 为 0 时取最近消息；否则从该消息往前取，用于翻页。
     pub async fn get_chat_history(
         &self,
         chat_id: ChatId,
         limit: u32,
+        from_message_id: i64,
     ) -> Result<Vec<Message>, TelegramError> {
         let response = self
             .request(json!({
                 "@type": "getChatHistory",
                 "chat_id": chat_id.0,
-                "from_message_id": 0,
-                "offset": 0,
+                "from_message_id": from_message_id,
+                "offset": if from_message_id == 0 { 0 } else { -1 },
                 "limit": i64::from(limit.clamp(1, 100)),
                 "only_local": false,
             }))
@@ -337,6 +343,187 @@ impl TdlibClient {
             .iter()
             .filter_map(|message| parse_message(message, self.config.account_id))
             .collect())
+    }
+
+    /// 读取会话详情：`getChat` 不含简介与成员数，群组/频道再补一次 full info。
+    pub async fn get_chat_detail(&self, chat_id: ChatId) -> Result<Chat, TelegramError> {
+        let chat = self
+            .request(json!({"@type": "getChat", "chat_id": chat_id.0}))
+            .await?;
+        let mut detail = parse_chat(&chat, self.config.account_id)
+            .ok_or_else(|| TelegramError::Protocol("getChat 响应无法解析为会话".to_owned()))?;
+
+        match chat
+            .get("type")
+            .and_then(|kind| kind.get("@type"))
+            .and_then(Value::as_str)
+        {
+            Some("chatTypeSupergroup") => {
+                if let Some(supergroup_id) =
+                    nested(&chat, &["type", "supergroup_id"]).and_then(Value::as_i64)
+                {
+                    match self
+                        .request(json!({
+                            "@type": "getSupergroupFullInfo",
+                            "supergroup_id": supergroup_id,
+                        }))
+                        .await
+                    {
+                        Ok(full) => {
+                            detail.description = full
+                                .get("description")
+                                .and_then(Value::as_str)
+                                .filter(|text| !text.is_empty())
+                                .map(str::to_owned);
+                            detail.member_count = full
+                                .get("member_count")
+                                .and_then(Value::as_i64)
+                                .and_then(|count| u32::try_from(count).ok());
+                        }
+                        // 部分受限群组不允许读取 full info，详情仍可展示基础字段。
+                        Err(error) => debug!(chat_id = chat_id.0, %error, "读取超级群组详情失败"),
+                    }
+                }
+            }
+            Some("chatTypeBasicGroup") => {
+                if let Some(basic_group_id) =
+                    nested(&chat, &["type", "basic_group_id"]).and_then(Value::as_i64)
+                {
+                    match self
+                        .request(json!({
+                            "@type": "getBasicGroupFullInfo",
+                            "basic_group_id": basic_group_id,
+                        }))
+                        .await
+                    {
+                        Ok(full) => {
+                            detail.description = full
+                                .get("description")
+                                .and_then(Value::as_str)
+                                .filter(|text| !text.is_empty())
+                                .map(str::to_owned);
+                            detail.member_count = full
+                                .get("members")
+                                .and_then(Value::as_array)
+                                .map(|members| members.len() as u32);
+                        }
+                        Err(error) => debug!(chat_id = chat_id.0, %error, "读取群组详情失败"),
+                    }
+                }
+            }
+            _ => {}
+        }
+
+        Ok(detail)
+    }
+
+    /// 读取联系人列表。TDLib 只返回用户 ID，需逐个取用户资料。
+    pub async fn get_contacts(&self, limit: u32) -> Result<Vec<Contact>, TelegramError> {
+        let response = self.request(json!({"@type": "getContacts"})).await?;
+        let user_ids = response
+            .get("user_ids")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+
+        let mut contacts = Vec::new();
+        for user_id in user_ids
+            .iter()
+            .filter_map(Value::as_i64)
+            .take(limit.clamp(1, 500) as usize)
+        {
+            let user = self
+                .request(json!({"@type": "getUser", "user_id": user_id}))
+                .await?;
+            if let Some(contact) = parse_contact(&user, self.config.account_id) {
+                contacts.push(contact);
+            }
+        }
+        Ok(contacts)
+    }
+
+    /// 在会话内按关键词搜索消息（服务端全量搜索，不局限于本地索引）。
+    pub async fn search_chat_messages(
+        &self,
+        chat_id: ChatId,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<Message>, TelegramError> {
+        let response = self
+            .request(json!({
+                "@type": "searchChatMessages",
+                "chat_id": chat_id.0,
+                "query": query,
+                "sender_id": null,
+                "from_message_id": 0,
+                "offset": 0,
+                "limit": i64::from(limit.clamp(1, 100)),
+                "filter": null,
+                "topic_id": null,
+            }))
+            .await?;
+        Ok(response
+            .get("messages")
+            .and_then(Value::as_array)
+            .map(|messages| {
+                messages
+                    .iter()
+                    .filter_map(|message| parse_message(message, self.config.account_id))
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
+    /// 在全部会话中搜索消息（服务端搜索）。
+    pub async fn search_messages(
+        &self,
+        query: &str,
+        limit: u32,
+    ) -> Result<Vec<Message>, TelegramError> {
+        let response = self
+            .request(json!({
+                "@type": "searchMessages",
+                "chat_list": null,
+                "query": query,
+                "offset": 0,
+                "limit": i64::from(limit.clamp(1, 100)),
+                "filter": null,
+                "min_date": 0,
+                "max_date": 0,
+            }))
+            .await?;
+        Ok(response
+            .get("messages")
+            .and_then(Value::as_array)
+            .map(|messages| {
+                messages
+                    .iter()
+                    .filter_map(|message| parse_message(message, self.config.account_id))
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
+    /// 同步下载文件并返回本地路径；用于缩略图预览。
+    pub async fn download_file(&self, file_id: i64) -> Result<String, TelegramError> {
+        let file = self
+            .request_with_timeout(
+                json!({
+                    "@type": "downloadFile",
+                    "file_id": file_id,
+                    "priority": 32,
+                    "offset": 0,
+                    "limit": 0,
+                    "synchronous": true,
+                }),
+                Duration::from_secs(120),
+            )
+            .await?;
+        let path = nested(&file, &["local", "path"])
+            .and_then(Value::as_str)
+            .filter(|path| !path.is_empty())
+            .ok_or_else(|| TelegramError::Protocol("文件下载完成但本地路径为空".to_owned()))?;
+        Ok(path.to_owned())
     }
 
     /// 发送文本消息，返回 TDLib 生成的消息对象。
@@ -660,7 +847,59 @@ fn parse_chat(chat: &Value, account_id: AccountId) -> Option<Chat> {
         unread_count,
         pinned,
         archived,
+        description: None,
+        member_count: None,
         updated_at,
+    })
+}
+
+fn parse_contact(user: &Value, account_id: AccountId) -> Option<Contact> {
+    let user_id = user.get("id").and_then(Value::as_i64)?;
+    if user
+        .get("type")
+        .and_then(|kind| kind.get("@type"))
+        .and_then(Value::as_str)
+        == Some("userTypeDeleted")
+    {
+        return None;
+    }
+
+    let usernames = user.get("usernames");
+    let username = usernames
+        .and_then(|names| names.get("editable_username"))
+        .and_then(Value::as_str)
+        .filter(|name| !name.is_empty())
+        .or_else(|| {
+            usernames
+                .and_then(|names| names.get("active_usernames"))
+                .and_then(Value::as_array)
+                .and_then(|names| names.first())
+                .and_then(Value::as_str)
+        })
+        .or_else(|| user.get("username").and_then(Value::as_str))
+        .map(str::to_owned);
+
+    Some(Contact {
+        account_id,
+        user_id: UserId(user_id),
+        first_name: user
+            .get("first_name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned(),
+        last_name: user
+            .get("last_name")
+            .and_then(Value::as_str)
+            .filter(|name| !name.is_empty())
+            .map(str::to_owned),
+        username,
+        phone: user
+            .get("phone_number")
+            .and_then(Value::as_str)
+            .filter(|phone| !phone.is_empty())
+            .map(str::to_owned),
+        note: None,
+        local_tags: Vec::new(),
     })
 }
 
@@ -675,7 +914,7 @@ fn parse_message(message: &Value, account_id: AccountId) -> Option<Message> {
         .map(UserId);
     let content = message.get("content")?;
 
-    Some(Message::new(
+    let mut parsed = Message::new(
         MessageId(id),
         ChatId(chat_id),
         account_id,
@@ -683,7 +922,145 @@ fn parse_message(message: &Value, account_id: AccountId) -> Option<Message> {
         message_kind(content),
         message_text(content),
         OffsetDateTime::from_unix_timestamp(date).ok()?,
-    ))
+    );
+    parsed.media = parse_media(content);
+    Some(parsed)
+}
+
+/// 媒体消息的展示元数据；非媒体消息返回 `None`。
+fn parse_media(content: &Value) -> Option<MessageMedia> {
+    let mut media = MessageMedia::default();
+
+    match content.get("@type").and_then(Value::as_str)? {
+        "messagePhoto" => {
+            let sizes = nested(content, &["photo", "sizes"]).and_then(Value::as_array)?;
+            let width = |size: &&Value| size.get("width").and_then(Value::as_i64).unwrap_or(0);
+            if let Some(largest) = sizes.iter().max_by_key(width) {
+                media.file_id = nested(largest, &["photo", "id"]).and_then(Value::as_i64);
+                media.width = largest
+                    .get("width")
+                    .and_then(Value::as_i64)
+                    .and_then(|value| u32::try_from(value).ok());
+                media.height = largest
+                    .get("height")
+                    .and_then(Value::as_i64)
+                    .and_then(|value| u32::try_from(value).ok());
+            }
+            // 预览取不小于 320px 的最小尺寸，避免直接加载原图。
+            let preview = sizes
+                .iter()
+                .filter(|size| width(size) >= 320)
+                .min_by_key(|size| width(size))
+                .or_else(|| sizes.iter().min_by_key(|size| width(size)));
+            media.thumbnail_file_id =
+                preview.and_then(|size| nested(size, &["photo", "id"]).and_then(Value::as_i64));
+        }
+        "messageVideo" => {
+            let video = content.get("video")?;
+            media.file_id = nested(video, &["video", "id"]).and_then(Value::as_i64);
+            media.thumbnail_file_id =
+                nested(video, &["thumbnail", "file", "id"]).and_then(Value::as_i64);
+            media.file_name = content_text(video, "file_name");
+            media.mime_type = content_text(video, "mime_type");
+            media.duration_seconds = duration_seconds(video.get("duration"));
+            media.width = dimension(video.get("width"));
+            media.height = dimension(video.get("height"));
+        }
+        "messageVideoNote" => {
+            let note = content.get("video_note")?;
+            media.file_id = nested(note, &["video", "id"]).and_then(Value::as_i64);
+            media.thumbnail_file_id =
+                nested(note, &["thumbnail", "file", "id"]).and_then(Value::as_i64);
+            media.duration_seconds = duration_seconds(note.get("duration"));
+            // videoNote 使用 `length` 表示正方形边长。
+            media.width = dimension(note.get("length"));
+            media.height = media.width;
+        }
+        "messageDocument" => {
+            let document = content.get("document")?;
+            media.file_id = nested(document, &["document", "id"]).and_then(Value::as_i64);
+            media.size = nested(document, &["document", "size"])
+                .and_then(Value::as_u64)
+                .filter(|size| *size > 0);
+            media.thumbnail_file_id =
+                nested(document, &["thumbnail", "file", "id"]).and_then(Value::as_i64);
+            media.file_name = content_text(document, "file_name");
+            media.mime_type = content_text(document, "mime_type");
+        }
+        "messageAudio" => {
+            let audio = content.get("audio")?;
+            media.file_id = nested(audio, &["audio", "id"]).and_then(Value::as_i64);
+            media.size = nested(audio, &["audio", "size"])
+                .and_then(Value::as_u64)
+                .filter(|size| *size > 0);
+            media.file_name = content_text(audio, "file_name");
+            media.mime_type = content_text(audio, "mime_type");
+            media.title = content_text(audio, "title");
+            media.performer = content_text(audio, "performer");
+            media.duration_seconds = duration_seconds(audio.get("duration"));
+        }
+        "messageVoiceNote" => {
+            let voice = content.get("voice_note")?;
+            media.file_id = nested(voice, &["voice", "id"]).and_then(Value::as_i64);
+            media.size = nested(voice, &["voice", "size"])
+                .and_then(Value::as_u64)
+                .filter(|size| *size > 0);
+            media.mime_type = content_text(voice, "mime_type");
+            media.duration_seconds = duration_seconds(voice.get("duration"));
+        }
+        "messageAnimation" => {
+            let animation = content.get("animation")?;
+            media.file_id = nested(animation, &["animation", "id"]).and_then(Value::as_i64);
+            media.thumbnail_file_id =
+                nested(animation, &["thumbnail", "file", "id"]).and_then(Value::as_i64);
+            media.file_name = content_text(animation, "file_name");
+            media.mime_type = content_text(animation, "mime_type");
+            media.duration_seconds = duration_seconds(animation.get("duration"));
+            media.width = dimension(animation.get("width"));
+            media.height = dimension(animation.get("height"));
+        }
+        "messageSticker" => {
+            let sticker = content.get("sticker")?;
+            media.file_id = nested(sticker, &["sticker", "id"]).and_then(Value::as_i64);
+            media.thumbnail_file_id =
+                nested(sticker, &["thumbnail", "file", "id"]).and_then(Value::as_i64);
+            media.size = nested(sticker, &["sticker", "size"])
+                .and_then(Value::as_u64)
+                .filter(|size| *size > 0);
+            media.emoji = content_text(sticker, "emoji");
+            media.width = dimension(sticker.get("width"));
+            media.height = dimension(sticker.get("height"));
+        }
+        _ => return None,
+    }
+
+    Some(media)
+}
+
+/// 读取嵌套 JSON 字段。
+fn nested<'a>(value: &'a Value, path: &[&str]) -> Option<&'a Value> {
+    path.iter()
+        .try_fold(value, |current, key| current.get(*key))
+}
+
+/// 读取非空文本字段。
+fn content_text(value: &Value, key: &str) -> Option<String> {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
+fn dimension(value: Option<&Value>) -> Option<u32> {
+    value
+        .and_then(Value::as_i64)
+        .and_then(|value| u32::try_from(value).ok())
+        .filter(|value| *value > 0)
+}
+
+fn duration_seconds(value: Option<&Value>) -> Option<u32> {
+    dimension(value)
 }
 
 fn message_kind(content: &Value) -> MessageKind {
@@ -694,6 +1071,7 @@ fn message_kind(content: &Value) -> MessageKind {
         Some("messageDocument") => MessageKind::File,
         Some("messageAudio") => MessageKind::Audio,
         Some("messageVoiceNote") => MessageKind::Voice,
+        Some("messageVideoNote") => MessageKind::VideoNote,
         Some("messageAnimation") => MessageKind::Animation,
         Some("messageSticker") => MessageKind::Sticker,
         Some("messageContact") => MessageKind::Contact,
@@ -864,6 +1242,72 @@ mod tests {
         let message = parse_message(&photo, account()).expect("图片消息应可解析");
         assert_eq!(message.kind, MessageKind::Photo);
         assert_eq!(message.text.as_deref(), Some("照片说明"));
+    }
+
+    #[test]
+    fn parses_photo_media_with_preview() {
+        let photo = json!({
+            "@type": "messagePhoto",
+            "photo": {
+                "sizes": [
+                    { "type": "s", "width": 90, "height": 90, "photo": { "id": 1 } },
+                    { "type": "m", "width": 320, "height": 320, "photo": { "id": 2 } },
+                    { "type": "x", "width": 800, "height": 800, "photo": { "id": 3 } }
+                ]
+            }
+        });
+
+        let media = parse_media(&photo).expect("图片应解析出媒体元数据");
+
+        assert_eq!(media.file_id, Some(3));
+        assert_eq!(media.thumbnail_file_id, Some(2));
+        assert_eq!(media.width, Some(800));
+        assert_eq!(media.height, Some(800));
+    }
+
+    #[test]
+    fn parses_document_media_metadata() {
+        let document = json!({
+            "@type": "messageDocument",
+            "document": {
+                "file_name": "报告.pdf",
+                "mime_type": "application/pdf",
+                "document": { "id": 77, "size": 2048 },
+                "thumbnail": { "file": { "id": 78 } }
+            }
+        });
+
+        let media = parse_media(&document).expect("文件应解析出媒体元数据");
+
+        assert_eq!(media.file_id, Some(77));
+        assert_eq!(media.thumbnail_file_id, Some(78));
+        assert_eq!(media.file_name.as_deref(), Some("报告.pdf"));
+        assert_eq!(media.mime_type.as_deref(), Some("application/pdf"));
+        assert_eq!(media.size, Some(2048));
+    }
+
+    #[test]
+    fn parses_contact_profile() {
+        let user = json!({
+            "id": 42,
+            "first_name": "Ada",
+            "last_name": "Lovelace",
+            "usernames": {
+                "editable_username": "ada",
+                "active_usernames": ["ada", "ada_l"]
+            },
+            "phone_number": "+15550109999",
+            "type": { "@type": "userTypeRegular" }
+        });
+
+        let contact = parse_contact(&user, account()).expect("联系人应可解析");
+
+        assert_eq!(contact.user_id, UserId(42));
+        assert_eq!(contact.first_name, "Ada");
+        assert_eq!(contact.last_name.as_deref(), Some("Lovelace"));
+        assert_eq!(contact.username.as_deref(), Some("ada"));
+        assert_eq!(contact.phone.as_deref(), Some("+15550109999"));
+        assert!(contact.local_tags.is_empty());
     }
 
     #[test]

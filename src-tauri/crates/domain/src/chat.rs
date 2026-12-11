@@ -27,6 +27,10 @@ pub struct Chat {
     pub pinned: bool,
     /// 是否归档。
     pub archived: bool,
+    /// 会话简介（群组、频道由 Telegram 提供；私聊为空）。
+    pub description: Option<String>,
+    /// 成员数（群组、超级群组、频道；私聊为空）。
+    pub member_count: Option<u32>,
     /// 最近更新时间。
     #[serde(with = "crate::timestamp")]
     pub updated_at: OffsetDateTime,

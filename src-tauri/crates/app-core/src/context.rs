@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use teledesk_application::{
-    AccountService, ChatService, ForwardService, LoginManager, MessageService, RuleService,
-    TaskService,
+    AccountService, ChatService, ContactService, ForwardService, LoginManager, MessageService,
+    RuleService, TaskService,
 };
 use teledesk_event_bus::EventBus;
 use teledesk_forwarding::ForwardPlanner;
@@ -20,6 +20,8 @@ pub struct Services {
     pub accounts: Arc<AccountService>,
     /// 会话服务。
     pub chats: Arc<ChatService>,
+    /// 联系人服务。
+    pub contacts: Arc<ContactService>,
     /// 消息服务。
     pub messages: Arc<MessageService>,
     /// 转发服务。
@@ -44,7 +46,14 @@ impl Services {
                 Arc::new(storage.accounts()),
                 Arc::clone(events),
             )),
-            chats: Arc::new(ChatService::new(Arc::new(storage.chats()))),
+            chats: Arc::new(ChatService::new(
+                Arc::new(storage.chats()),
+                Arc::clone(clients),
+            )),
+            contacts: Arc::new(ContactService::new(
+                Arc::new(storage.contacts()),
+                Arc::clone(clients),
+            )),
             messages: Arc::new(MessageService::new(
                 Arc::new(storage.messages()),
                 Arc::clone(clients),

@@ -7,16 +7,19 @@ use teledesk_domain::{AccountId, Chat, ChatId, ChatKind, ChatRepository, DomainE
 use crate::convert::{from_bool, from_millis, storage_error, to_bool, to_millis, uuid_from_str};
 
 const SELECT_BY_ACCOUNT: &str = "SELECT account_id, chat_id, kind, raw_kind, title, username, \
-     unread_count, pinned, archived, updated_at FROM chats WHERE account_id = ? \
-     ORDER BY pinned DESC, updated_at DESC";
+     unread_count, pinned, archived, description, member_count, updated_at FROM chats \
+     WHERE account_id = ? ORDER BY pinned DESC, updated_at DESC";
 const SELECT_ONE: &str = "SELECT account_id, chat_id, kind, raw_kind, title, username, unread_count, \
-     pinned, archived, updated_at FROM chats WHERE account_id = ? AND chat_id = ?";
+     pinned, archived, description, member_count, updated_at FROM chats \
+     WHERE account_id = ? AND chat_id = ?";
 const UPSERT: &str = "INSERT INTO chats (account_id, chat_id, kind, raw_kind, title, username, \
-     unread_count, pinned, archived, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
+     unread_count, pinned, archived, description, member_count, updated_at) \
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) \
      ON CONFLICT(account_id, chat_id) DO UPDATE SET kind = excluded.kind, \
      raw_kind = excluded.raw_kind, title = excluded.title, username = excluded.username, \
      unread_count = excluded.unread_count, pinned = excluded.pinned, \
-     archived = excluded.archived, updated_at = excluded.updated_at";
+     archived = excluded.archived, description = excluded.description, \
+     member_count = excluded.member_count, updated_at = excluded.updated_at";
 
 /// SQLite 会话仓储。
 #[derive(Debug, Clone)]
@@ -43,6 +46,8 @@ struct ChatRow {
     unread_count: i64,
     pinned: i64,
     archived: i64,
+    description: Option<String>,
+    member_count: Option<i64>,
     updated_at: i64,
 }
 
@@ -52,6 +57,13 @@ impl TryFrom<ChatRow> for Chat {
     fn try_from(row: ChatRow) -> Result<Self, Self::Error> {
         let unread_count = u32::try_from(row.unread_count)
             .map_err(|error| DomainError::Storage(format!("非法未读数: {error}")))?;
+        let member_count = row
+            .member_count
+            .map(|count| {
+                u32::try_from(count)
+                    .map_err(|error| DomainError::Storage(format!("非法成员数: {error}")))
+            })
+            .transpose()?;
         Ok(Self {
             id: ChatId(row.chat_id),
             account_id: AccountId(uuid_from_str(&row.account_id)?),
@@ -62,6 +74,8 @@ impl TryFrom<ChatRow> for Chat {
             unread_count,
             pinned: from_bool(row.pinned),
             archived: from_bool(row.archived),
+            description: row.description,
+            member_count,
             updated_at: from_millis(row.updated_at)?,
         })
     }
@@ -103,6 +117,8 @@ impl ChatRepository for SqliteChatRepository {
             .bind(i64::from(chat.unread_count))
             .bind(to_bool(chat.pinned))
             .bind(to_bool(chat.archived))
+            .bind(&chat.description)
+            .bind(chat.member_count.map(i64::from))
             .bind(to_millis(chat.updated_at))
             .execute(&self.pool)
             .await

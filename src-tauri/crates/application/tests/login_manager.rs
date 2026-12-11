@@ -7,6 +7,7 @@ use teledesk_application::{AppError, LoginManager, TelegramSettings};
 use teledesk_domain::{Account, AccountId, AccountRepository, AccountStatus};
 use teledesk_event_bus::EventBus;
 use teledesk_storage::SqliteStorage;
+use teledesk_telegram_adapter::TelegramClientRegistry;
 use time::OffsetDateTime;
 
 fn manager(storage: &SqliteStorage, api_id: i32, api_hash: &str) -> LoginManager {
@@ -23,6 +24,7 @@ fn manager_with_root(
         Arc::new(storage.accounts()),
         Arc::new(storage.chats()),
         Arc::new(storage.messages()),
+        Arc::new(TelegramClientRegistry::new()),
         Arc::new(EventBus::new(8)),
         TelegramSettings {
             api_id,

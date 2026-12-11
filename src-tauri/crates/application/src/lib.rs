@@ -5,6 +5,7 @@
 
 mod accounts;
 mod chats;
+mod contacts;
 mod error;
 mod forwarding;
 mod messages;
@@ -14,6 +15,7 @@ mod tasks;
 
 pub use accounts::AccountService;
 pub use chats::ChatService;
+pub use contacts::ContactService;
 pub use error::AppError;
 pub use forwarding::ForwardService;
 pub use messages::MessageService;

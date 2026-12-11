@@ -66,6 +66,13 @@ pub trait MessageRepository: Send + Sync {
         keyword: &str,
         limit: u32,
     ) -> Result<Vec<Message>, DomainError>;
+    /// 在账号的本地消息索引中跨会话搜索。
+    async fn search_account(
+        &self,
+        account_id: AccountId,
+        keyword: &str,
+        limit: u32,
+    ) -> Result<Vec<Message>, DomainError>;
 }
 
 /// 联系人仓储。
@@ -73,6 +80,12 @@ pub trait MessageRepository: Send + Sync {
 pub trait ContactRepository: Send + Sync {
     /// 列出账号联系人。
     async fn list_by_account(&self, account_id: AccountId) -> Result<Vec<Contact>, DomainError>;
+    /// 查询单个联系人。
+    async fn find(
+        &self,
+        account_id: AccountId,
+        user_id: UserId,
+    ) -> Result<Option<Contact>, DomainError>;
     /// 新增或更新联系人。
     async fn upsert(&self, contact: &Contact) -> Result<(), DomainError>;
     /// 删除联系人。

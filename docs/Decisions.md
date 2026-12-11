@@ -66,3 +66,23 @@
 
 - 迁移以 SQL 近似实现规范化规则，无法识别的历史值原样保留，可能与 Rust 规则存在边界差异。
 - 删除账号不可撤销；UI 必须在操作前确认。
+
+## ADR-004：消息搜索在线优先、媒体缩略图走 IPC data URL
+
+**状态：** 已采纳（阶段 3）
+
+**背景**
+
+本地消息索引只保存已同步过的消息，单独用本地索引搜索会漏掉 Telegram 历史。图片预览又需要读取 TDLib 下载到本机的文件，而 Tauri 默认 CSP 不允许 `asset:` 协议。
+
+**决策**
+
+1. `MessageService::search` / `search_all` 在账号在线时调用 `searchChatMessages` / `searchMessages`，失败或离线时回退 `MessageRepository` 的本地搜索；服务端结果顺带写回索引。
+2. 缩略图由 `downloadFile(synchronous=true)` 下载后，经 Tauri Command 以 base64 data URL 返回；前端按 `(accountId, fileId)` 缓存 30 分钟。不启用 Tauri asset 协议，也不扩大 CSP 的 `img-src`。
+3. `TelegramClientRegistry` 直接持有具体 `TdlibClient`，由 `LoginManager` 在建立 / 退出 / 删除会话时注册与移除；原 `TelegramClient` trait 没有实现且与登录生命周期不匹配，暂不用于注册表。
+
+**代价**
+
+- 图片预览增加一次 IPC 传输与 base64 编码开销，只适合缩略图；原图 / 文件下载需要另行设计流式或落盘方案。
+- 服务端搜索依赖账号在线；离线结果受本地索引覆盖范围限制，UI 必须说明这一点。
+- 注册表与具体客户端绑定，替换 TDLib 封装时需要一并调整。

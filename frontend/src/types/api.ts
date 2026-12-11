@@ -77,7 +77,20 @@ export interface Chat {
   unreadCount: number;
   pinned: boolean;
   archived: boolean;
+  description: string | null;
+  memberCount: number | null;
   updatedAt: string;
+}
+
+export interface Contact {
+  accountId: string;
+  userId: number;
+  firstName: string;
+  lastName: string | null;
+  username: string | null;
+  phone: string | null;
+  note: string | null;
+  localTags: string[];
 }
 
 export type MessageKind =
@@ -87,6 +100,7 @@ export type MessageKind =
   | "file"
   | "audio"
   | "voice"
+  | "video_note"
   | "animation"
   | "sticker"
   | "contact"
@@ -95,6 +109,21 @@ export type MessageKind =
   | "service"
   | "other";
 
+/** 媒体消息的展示元数据。 */
+export interface MessageMedia {
+  fileId: number | null;
+  thumbnailFileId: number | null;
+  fileName: string | null;
+  mimeType: string | null;
+  size: number | null;
+  durationSeconds: number | null;
+  width: number | null;
+  height: number | null;
+  title: string | null;
+  performer: string | null;
+  emoji: string | null;
+}
+
 export interface Message {
   id: number;
   chatId: number;
@@ -102,6 +131,7 @@ export interface Message {
   senderId: number | null;
   kind: MessageKind;
   text: string | null;
+  media?: MessageMedia | null;
   sentAt: string;
 }
 

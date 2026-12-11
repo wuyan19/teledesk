@@ -2,6 +2,7 @@ import type {
   Account,
   AppSettings,
   Chat,
+  Contact,
   LoginState,
   Message,
   SystemStatus,
@@ -98,11 +99,13 @@ export const api = {
     accountId: string,
     chatId: number,
     limit = 50,
+    fromMessageId?: number,
   ): Promise<Message[]> {
     return invokeCommand<Message[]>("message_sync", {
       accountId,
       chatId,
       limit,
+      fromMessageId: fromMessageId ?? null,
     });
   },
 
@@ -128,5 +131,64 @@ export const api = {
       chatId,
       text,
     });
+  },
+
+  async chatDetail(accountId: string, chatId: number): Promise<Chat> {
+    return invokeCommand<Chat>("chat_detail", { accountId, chatId });
+  },
+
+  /** 搜索消息；`chatId` 为 null 时跨会话搜索。 */
+  async searchMessages(
+    accountId: string,
+    chatId: number | null,
+    query: string,
+    limit = 30,
+  ): Promise<Message[]> {
+    return invokeCommand<Message[]>("message_search", {
+      accountId,
+      chatId,
+      query,
+      limit,
+    });
+  },
+
+  async thumbnail(accountId: string, fileId: number): Promise<string> {
+    return invokeCommand<string>("media_thumbnail", { accountId, fileId });
+  },
+
+  async listContacts(accountId: string): Promise<Contact[]> {
+    if (!isTauriRuntime()) {
+      return [];
+    }
+    return invokeCommand<Contact[]>("list_contacts", { accountId });
+  },
+
+  async syncContacts(accountId: string, limit = 200): Promise<Contact[]> {
+    return invokeCommand<Contact[]>("contact_sync", { accountId, limit });
+  },
+
+  async searchContacts(accountId: string, keyword: string): Promise<Contact[]> {
+    return invokeCommand<Contact[]>("contact_search", {
+      accountId,
+      keyword,
+    });
+  },
+
+  async updateContact(
+    accountId: string,
+    userId: number,
+    note: string | null,
+    tags: string[],
+  ): Promise<Contact> {
+    return invokeCommand<Contact>("contact_update", {
+      accountId,
+      userId,
+      note,
+      tags,
+    });
+  },
+
+  async deleteContact(accountId: string, userId: number): Promise<boolean> {
+    return invokeCommand<boolean>("contact_delete", { accountId, userId });
   },
 };

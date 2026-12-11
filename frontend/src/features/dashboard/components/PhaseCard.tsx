@@ -19,12 +19,12 @@ const phases: {
   },
   {
     name: "阶段 3 · 通用管理",
-    state: "active",
-    note: "会话、联系人、频道与消息",
+    state: "done",
+    note: "联系人、群组 / 频道详情、消息搜索与媒体预览",
   },
   {
     name: "阶段 4 · 消息转发",
-    state: "later",
+    state: "next",
     note: "映射、过滤、去重、重试与日志",
   },
 ];

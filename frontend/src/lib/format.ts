@@ -52,6 +52,7 @@ export const messageKindLabels: Record<MessageKind, string> = {
   file: "文件",
   audio: "音频",
   voice: "语音",
+  video_note: "视频消息",
   animation: "动画",
   sticker: "贴纸",
   contact: "联系人",
@@ -89,6 +90,36 @@ export function formatTime(value: string): string {
     minute: "2-digit",
     second: "2-digit",
   });
+}
+
+export function formatBytes(value: number | null | undefined): string {
+  if (value == null || value <= 0) {
+    return "";
+  }
+  const units = ["B", "KB", "MB", "GB"];
+  let size = value;
+  let unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit += 1;
+  }
+  return `${size >= 10 || unit === 0 ? Math.round(size) : size.toFixed(1)} ${units[unit]}`;
+}
+
+export function formatDuration(value: number | null | undefined): string {
+  if (value == null || value <= 0) {
+    return "";
+  }
+  const minutes = Math.floor(value / 60);
+  const seconds = Math.floor(value % 60);
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+export function contactName(contact: {
+  firstName: string;
+  lastName: string | null;
+}): string {
+  return [contact.firstName, contact.lastName].filter(Boolean).join(" ") || "未命名";
 }
 
 export function formatDateTime(value: string): string {

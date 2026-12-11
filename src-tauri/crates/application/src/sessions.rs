@@ -7,11 +7,12 @@ use std::time::Duration;
 
 use teledesk_domain::{
     Account, AccountId, AccountRepository, AccountStatus, Chat, ChatId, ChatRepository,
-    DomainError, DomainEvent, Message, MessageRepository, normalize_phone,
+    DomainError, DomainEvent, Message, MessageId, MessageRepository, normalize_phone,
 };
 use teledesk_event_bus::EventBus;
 use teledesk_telegram_adapter::{
-    AuthorizationState, ConnectionState, TdlibClient, TdlibConfig, TdlibUpdate, TelegramMe,
+    AuthorizationState, ConnectionState, TdlibClient, TdlibConfig, TdlibUpdate,
+    TelegramClientRegistry, TelegramMe,
 };
 use time::OffsetDateTime;
 use tokio::sync::broadcast::error::RecvError;
@@ -78,6 +79,7 @@ pub struct LoginState {
 struct SessionContext {
     accounts: Arc<dyn AccountRepository>,
     messages: Arc<dyn MessageRepository>,
+    clients: Arc<TelegramClientRegistry>,
     events: Arc<EventBus>,
 }
 
@@ -97,6 +99,7 @@ pub struct LoginManager {
     accounts: Arc<dyn AccountRepository>,
     chats: Arc<dyn ChatRepository>,
     messages: Arc<dyn MessageRepository>,
+    clients: Arc<TelegramClientRegistry>,
     events: Arc<EventBus>,
     settings: TelegramSettings,
     sessions: Mutex<HashMap<AccountId, ActiveSession>>,
@@ -109,6 +112,7 @@ impl LoginManager {
         accounts: Arc<dyn AccountRepository>,
         chats: Arc<dyn ChatRepository>,
         messages: Arc<dyn MessageRepository>,
+        clients: Arc<TelegramClientRegistry>,
         events: Arc<EventBus>,
         settings: TelegramSettings,
     ) -> Self {
@@ -116,6 +120,7 @@ impl LoginManager {
             accounts,
             chats,
             messages,
+            clients,
             events,
             settings,
             sessions: Mutex::new(HashMap::new()),
@@ -258,9 +263,11 @@ impl LoginManager {
             SessionContext {
                 accounts: Arc::clone(&self.accounts),
                 messages: Arc::clone(&self.messages),
+                clients: Arc::clone(&self.clients),
                 events: Arc::clone(&self.events),
             },
         ));
+        self.clients.register(account.id, Arc::clone(&client));
         self.sessions_guard().insert(
             account.id,
             ActiveSession {
@@ -309,15 +316,18 @@ impl LoginManager {
     }
 
     /// 从 Telegram 拉取会话历史并写入本地索引。
+    ///
+    /// `from_message_id` 为 `None` 时取最近消息，否则从该消息往前翻页。
     pub async fn sync_history(
         &self,
         account_id: AccountId,
         chat_id: ChatId,
         limit: u32,
+        from_message_id: Option<MessageId>,
     ) -> Result<Vec<Message>, AppError> {
         let messages = self
             .client(account_id)?
-            .get_chat_history(chat_id, limit)
+            .get_chat_history(chat_id, limit, from_message_id.map_or(0, |id| id.0))
             .await?;
         for message in &messages {
             self.messages.append(message).await?;
@@ -394,6 +404,7 @@ impl LoginManager {
 
     /// 退出登录并释放会话。
     pub async fn logout(&self, account_id: AccountId) -> Result<(), AppError> {
+        self.clients.remove(account_id);
         let session = self.sessions_guard().remove(&account_id);
         if let Some(session) = session {
             let _ = session.client.log_out().await;
@@ -417,6 +428,7 @@ impl LoginManager {
     /// 与 [`Self::logout`] 不同，这里不保留账号记录，用于清理登录失败留下的
     /// 未授权账号，或彻底移除一个不再使用的账号。
     pub async fn forget(&self, account_id: AccountId) -> Result<bool, AppError> {
+        self.clients.remove(account_id);
         let session = self.sessions_guard().remove(&account_id);
         if let Some(session) = session {
             session.driver.abort();
@@ -450,6 +462,9 @@ impl LoginManager {
 
     /// 应用关闭时释放全部 TDLib 客户端。
     pub async fn close_all(&self) {
+        for account_id in self.clients.account_ids() {
+            self.clients.remove(account_id);
+        }
         let sessions: Vec<ActiveSession> = {
             let mut guard = self.sessions_guard();
             guard.drain().map(|(_, session)| session).collect()
@@ -493,6 +508,7 @@ async fn drive_session(
     let SessionContext {
         accounts,
         messages,
+        clients,
         events,
     } = context;
     loop {
@@ -620,6 +636,8 @@ async fn drive_session(
         }
     }
 
+    // 会话结束后不再对业务服务暴露该客户端。
+    clients.remove(account_id);
     tracing::info!(%account_id, "TDLib 会话结束");
 }
 

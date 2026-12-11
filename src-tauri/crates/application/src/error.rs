@@ -1,6 +1,6 @@
 //! 应用服务错误。
 
-use teledesk_domain::{AccountId, DomainError, MappingId, RuleId, TaskId};
+use teledesk_domain::{AccountId, DomainError, MappingId, RuleId, TaskId, UserId};
 use teledesk_telegram_adapter::TelegramError;
 use thiserror::Error;
 
@@ -22,6 +22,12 @@ pub enum AppError {
     /// 该手机号已登录，不能重复授权。
     #[error("该手机号已登录，无需重复授权: {0}")]
     AccountAlreadyAuthorized(AccountId),
+    /// 联系人不存在。
+    #[error("联系人不存在: {0}")]
+    ContactNotFound(UserId),
+    /// 无法生成媒体预览。
+    #[error("无法生成媒体预览: {0}")]
+    MediaPreview(String),
     /// 转发映射不存在。
     #[error("转发映射不存在: {0}")]
     MappingNotFound(MappingId),

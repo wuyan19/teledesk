@@ -6,14 +6,15 @@ use std::sync::{Arc, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use teledesk_domain::AccountId;
 
-use crate::TelegramClient;
+use crate::tdlib::TdlibClient;
 
-/// 账号到 Telegram 客户端的映射。
+/// 账号到 TDLib 客户端的映射。
 ///
 /// 不同账号共享业务模块，但不能混淆各自的客户端、授权状态和数据目录。
+/// 注册表只保存已建立会话的客户端；`LoginManager` 负责注册与移除。
 #[derive(Default)]
 pub struct TelegramClientRegistry {
-    clients: RwLock<HashMap<AccountId, Arc<dyn TelegramClient>>>,
+    clients: RwLock<HashMap<AccountId, Arc<TdlibClient>>>,
 }
 
 impl TelegramClientRegistry {
@@ -27,19 +28,19 @@ impl TelegramClientRegistry {
     pub fn register(
         &self,
         account_id: AccountId,
-        client: Arc<dyn TelegramClient>,
-    ) -> Option<Arc<dyn TelegramClient>> {
+        client: Arc<TdlibClient>,
+    ) -> Option<Arc<TdlibClient>> {
         self.write().insert(account_id, client)
     }
 
     /// 移除账号客户端。
-    pub fn remove(&self, account_id: AccountId) -> Option<Arc<dyn TelegramClient>> {
+    pub fn remove(&self, account_id: AccountId) -> Option<Arc<TdlibClient>> {
         self.write().remove(&account_id)
     }
 
     /// 获取账号客户端。
     #[must_use]
-    pub fn get(&self, account_id: AccountId) -> Option<Arc<dyn TelegramClient>> {
+    pub fn get(&self, account_id: AccountId) -> Option<Arc<TdlibClient>> {
         self.read().get(&account_id).cloned()
     }
 
@@ -53,8 +54,8 @@ impl TelegramClientRegistry {
 
     /// 账号客户端快照，用于关闭流程。
     #[must_use]
-    pub fn snapshot(&self) -> Vec<(AccountId, Arc<dyn TelegramClient>)> {
-        let mut entries: Vec<(AccountId, Arc<dyn TelegramClient>)> = self
+    pub fn snapshot(&self) -> Vec<(AccountId, Arc<TdlibClient>)> {
+        let mut entries: Vec<(AccountId, Arc<TdlibClient>)> = self
             .read()
             .iter()
             .map(|(account_id, client)| (*account_id, Arc::clone(client)))
@@ -75,13 +76,13 @@ impl TelegramClientRegistry {
         self.len() == 0
     }
 
-    fn read(&self) -> RwLockReadGuard<'_, HashMap<AccountId, Arc<dyn TelegramClient>>> {
+    fn read(&self) -> RwLockReadGuard<'_, HashMap<AccountId, Arc<TdlibClient>>> {
         self.clients
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    fn write(&self) -> RwLockWriteGuard<'_, HashMap<AccountId, Arc<dyn TelegramClient>>> {
+    fn write(&self) -> RwLockWriteGuard<'_, HashMap<AccountId, Arc<TdlibClient>>> {
         self.clients
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

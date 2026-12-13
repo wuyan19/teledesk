@@ -33,7 +33,7 @@ $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "<私钥口令>"
 pnpm tauri build
 ```
 
-`tauri.conf.json` 已启用 `bundle.createUpdaterArtifacts`，缺少签名私钥时不会生成可用的更新产物；仅调试界面时用 `pnpm tauri dev` 即可。
+`tauri.conf.json` 已启用 `bundle.createUpdaterArtifacts`，因此 `tauri build` 必须提供签名私钥：缺少 `TAURI_SIGNING_PRIVATE_KEY` 时打包会以「A public key has been found, but no private key」失败。仅调试界面时用 `pnpm tauri dev` 即可。
 
 ## 发布流程
 

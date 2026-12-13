@@ -4,6 +4,8 @@
 
 GitHub：https://github.com/wuyan19/teledesk · 许可证：[MIT](LICENSE)
 
+[![CI](https://github.com/wuyan19/teledesk/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/wuyan19/teledesk/actions/workflows/ci.yml)
+
 当前进度：阶段 1 已完成（Workspace、SQLite、日志配置、Tauri 2 壳、React 界面、IPC 与事件桥接）。阶段 2 已完成：TDLib 1.8.70 动态加载、手机号 / 验证码 / 二步验证登录、验证码投递方式与重发倒计时、账号状态事件、未授权账号清理与删除、会话列表与消息历史（含离线缓存）、启动时会话恢复与文本消息发送。阶段 3 已完成：联系人同步与本地备注 / 标签、群组 / 频道简介与成员数、服务端消息搜索（离线回退本地索引）、媒体消息元数据与缩略图预览。阶段 4 已完成：转发映射、原生 / 复制策略、消息类型 / 关键词 / 发送者过滤、可见文本与隐藏链接目标替换（字面量 / 正则，含相册说明文字）、相册整组转发、环路拒绝、失败重试、持久化去重与转发日志。阶段 5 进行中：自动化规则按账号落地，收到消息时求值，命中后原生转发或发送固定文本，执行记录落库并可在界面查询；任务调度、事件监控、日志检索与统计待接入。阶段 6 进行中：GitHub Actions CI 与发布流水线、应用内签名更新（检查 / 下载 / 安装 / 重启）已接入；系统托盘、开机启动、备份恢复与多语言待接入。TDLib 接入方式见 [docs/Decisions.md](docs/Decisions.md)。
 
 ## 技术栈

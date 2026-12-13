@@ -136,7 +136,7 @@ cargo fmt --all
 
 | 内容 | 路径 |
 |---|---|
-| 配置 | `%APPDATA%\Teledesk\config\config.toml` |
+| 配置 | `%APPDATA%\Teledesk\config.toml` |
 | 业务数据库 | `%LOCALAPPDATA%\Teledesk\data\teledesk.db` |
 | 日志 | `%LOCALAPPDATA%\Teledesk\data\logs` |
 | TDLib 账号数据 | `%LOCALAPPDATA%\Teledesk\data\tdlib\<account-id>` |

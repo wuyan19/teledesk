@@ -13,6 +13,21 @@ use crate::paths::AppPaths;
 /// 配置文件结构版本。
 pub const CONFIG_VERSION: u32 = 1;
 
+/// 发布构建注入的 Telegram API ID（编译期常量）。
+///
+/// 由 CI 通过 `TELEDESK_TELEGRAM_API_ID` 环境变量在编译时写入二进制，
+/// 仓库中不保存任何凭据；本地构建未提供时为空字符串。
+pub const BUILTIN_TELEGRAM_API_ID: &str = match option_env!("TELEDESK_TELEGRAM_API_ID") {
+    Some(value) => value,
+    None => "",
+};
+
+/// 发布构建注入的 Telegram API Hash（编译期常量），来源同 [`BUILTIN_TELEGRAM_API_ID`]。
+pub const BUILTIN_TELEGRAM_API_HASH: &str = match option_env!("TELEDESK_TELEGRAM_API_HASH") {
+    Some(value) => value,
+    None => "",
+};
+
 /// 应用配置。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -174,6 +189,21 @@ impl AppConfig {
         Ok(config)
     }
 
+    /// 用编译期内置凭据补齐空的 Telegram 配置。
+    ///
+    /// 发布包在构建时嵌入 API ID / Hash，用户装好即可登录；配置文件里显式填写的
+    /// 值优先，便于本地开发或临时改用其他凭据。凭据只保留在内存中，不回写配置文件。
+    pub fn apply_builtin_telegram(&mut self) {
+        if self.telegram.api_id == 0
+            && let Ok(api_id) = BUILTIN_TELEGRAM_API_ID.trim().parse::<i32>()
+        {
+            self.telegram.api_id = api_id;
+        }
+        if self.telegram.api_hash.trim().is_empty() {
+            self.telegram.api_hash = BUILTIN_TELEGRAM_API_HASH.trim().to_owned();
+        }
+    }
+
     /// 实际使用的数据库文件。
     #[must_use]
     pub fn database_file(&self, paths: &AppPaths) -> PathBuf {
@@ -240,4 +270,34 @@ pub enum ConfigError {
         /// 底层错误。
         source: std::io::Error,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn explicit_credentials_win_over_builtin_defaults() {
+        let mut config = AppConfig::default();
+        config.telegram.api_id = 12345;
+        config.telegram.api_hash = "explicit-hash".to_owned();
+
+        config.apply_builtin_telegram();
+
+        assert_eq!(config.telegram.api_id, 12345);
+        assert_eq!(config.telegram.api_hash, "explicit-hash");
+    }
+
+    #[test]
+    fn builtin_defaults_stay_empty_without_ci_secrets() {
+        // 本地/CI 测试未注入凭据时，不应凭空产生配置。
+        let mut config = AppConfig::default();
+        config.apply_builtin_telegram();
+
+        assert_eq!(
+            config.telegram.api_id,
+            BUILTIN_TELEGRAM_API_ID.trim().parse().unwrap_or(0)
+        );
+        assert_eq!(config.telegram.api_hash, BUILTIN_TELEGRAM_API_HASH);
+    }
 }

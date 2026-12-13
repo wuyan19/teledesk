@@ -22,8 +22,9 @@ fn main() -> Result<()> {
     let config_path = std::env::var_os("TELEDESK_CONFIG")
         .map(PathBuf::from)
         .unwrap_or_else(|| paths.config_file());
-    let config = AppConfig::load_or_create(&config_path)
+    let mut config = AppConfig::load_or_create(&config_path)
         .with_context(|| format!("无法加载配置 {}", config_path.display()))?;
+    config.apply_builtin_telegram();
 
     let logging_guard = logging::init(&config.logging, &paths).context("日志初始化失败")?;
     tracing::info!(
@@ -36,6 +37,8 @@ fn main() -> Result<()> {
     let app = tauri::async_runtime::block_on(App::start(config, paths))?;
 
     let tauri_app = tauri::Builder::default()
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(app)
         .invoke_handler(tauri::generate_handler![
             commands::system::system_status,

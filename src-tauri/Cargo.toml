@@ -47,6 +47,8 @@ sqlx = { version = "0.9.1", default-features = false, features = [
 ] }
 tauri = { version = "2.13.0", features = [] }
 tauri-build = "2"
+tauri-plugin-process = "2.4.0"
+tauri-plugin-updater = "2.14.1"
 thiserror = "2.0.21"
 time = { version = "0.3.55", features = [
     "serde",
@@ -72,6 +74,8 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tauri.workspace = true
+tauri-plugin-process.workspace = true
+tauri-plugin-updater.workspace = true
 teledesk-application.workspace = true
 teledesk-app-core.workspace = true
 teledesk-domain.workspace = true

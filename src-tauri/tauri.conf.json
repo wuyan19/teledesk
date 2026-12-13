@@ -29,6 +29,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "createUpdaterArtifacts": true,
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -38,6 +39,17 @@
     ],
     "resources": {
       "vendor/tdlib/x64/1.8.70/tdjson.dll": "tdjson.dll"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVDRUJGRkJGMDcxRTIzRkQKUldUOUl4NEh2Ly9yWEZ6U1JCbEorUUVmWWpPWnFuazZTdy9SeVA3VUlWSGZtWnVjUjZHYW9iR1IK",
+      "endpoints": [
+        "https://github.com/wuyan19/teledesk/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

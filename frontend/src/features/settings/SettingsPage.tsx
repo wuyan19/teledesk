@@ -4,6 +4,7 @@ import { Badge } from "../../components/common/Badge";
 import { Card } from "../../components/common/Card";
 import { PageHeader } from "../../components/common/PageHeader";
 import { api } from "../../lib/api";
+import { UpdateCard } from "./components/UpdateCard";
 
 function SettingRow({ label, value }: { label: string; value: string }) {
   return (
@@ -28,7 +29,7 @@ export function SettingsPage() {
       <PageHeader
         eyebrow="System"
         title="系统设置"
-        description="当前阶段展示运行路径与只读配置；可编辑的 Telegram API、代理与安全选项在阶段 2 接入。"
+        description="运行路径、只读配置与应用更新；发布版内置 Telegram 凭据，代理与安全选项后续接入。"
         actions={
           <Badge tone={settings?.telegramConfigured ? "ok" : "warn"}>
             Telegram {settings?.telegramConfigured ? "已配置" : "未配置"}
@@ -48,6 +49,8 @@ export function SettingsPage() {
           <SettingRow label="TDLib 原生库" value={settings?.tdlibLibrary ?? "—"} />
         </dl>
       </Card>
+
+      <UpdateCard version={settings?.version ?? "—"} />
 
       <Card>
         <header className="border-b border-line px-5 py-4">
@@ -69,8 +72,11 @@ export function SettingsPage() {
           </p>
         </header>
         <div className="px-5 py-4 text-[12px] leading-relaxed text-muted">
-          API ID 与 API Hash 通过应用配置文件提供；二步验证密码与 TDLib
-          数据库密钥将在阶段 2 迁移到 Windows Credential Manager / DPAPI。
+          发布版在构建时内置 API ID 与 API Hash（仓库不保存凭据）；本地开发可用配置文件的{" "}
+          <code className="font-mono text-[11px] text-ink">telegram.apiId</code> /{" "}
+          <code className="font-mono text-[11px] text-ink">telegram.apiHash</code>{" "}
+          覆盖。二步验证密码与 TDLib 数据库密钥将在阶段 2 迁移到 Windows
+          Credential Manager / DPAPI。
         </div>
       </Card>
     </div>

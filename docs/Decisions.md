@@ -164,3 +164,27 @@ Telegram 的 `forwardMessages` 可以整组转发相册并保留分组，但不�
 - 规则在单个订阅任务里串行执行，动作慢会推迟后续消息的求值；事件积压时广播会丢弃部分消息（与转发订阅者相同），漏掉的消息不会补跑。
 - `rule_executions` 不设保留上限，命中频繁的规则会持续写入；清理与归档随阶段 5 的日志检索一并设计。
 - 定时触发器已在模型与存储中保留，但调度器接入（阶段 5 剩余工作）前不会触发。
+
+## ADR-008：发布构建在编译期注入 Telegram 凭据，更新签名私钥托管在 GitHub Secrets
+
+**状态：** 已采纳（阶段 6）
+
+**背景**
+
+仓库公开，Telegram API ID / Hash 不能提交；发布包安装后应免配置直接登录；应用内更新需要信任根，避免安装被篡改的更新包。需要回答：凭据放在哪里、如何进入发布二进制、更新如何校验、密钥丢失后怎么办。
+
+**决策**
+
+1. 凭据通过 `option_env!("TELEDESK_TELEGRAM_API_ID")` / `option_env!("TELEDESK_TELEGRAM_API_HASH")` 以编译期常量进入 `infrastructure`，由 GitHub Actions 从仓库 Secrets 注入。配置文件里显式填写的值优先，便于本地开发；凭据只保留在内存中，不回写配置文件。
+2. 发布工作流在构建前校验 Secrets 与版本号（标签 == `tauri.conf.json` == Cargo workspace version），缺少凭据直接失败，避免产出无法登录的安装包。
+3. 更新使用官方 `tauri-plugin-updater` + GitHub Releases 静态 `latest.json`；`createUpdaterArtifacts` 产出 NSIS 安装包与 `.sig`，Windows 使用 `passive` 安装模式。
+4. 签名密钥对由维护者在本地生成：公钥写入 `plugins.updater.pubkey`（可公开），私钥与口令只存仓库 Secrets；客户端校验签名后才安装。
+5. 发布工作流不启用 Rust 缓存：凭据在编译期嵌入，复用旧编译产物会得到缺凭据或凭据过期的二进制。
+6. Release 先以草稿创建，人工确认产物后再发布；`/releases/latest` 只指向已发布版本，草稿与预发布不会被检查到。
+
+**代价**
+
+- 二进制中的 API ID / Hash 可被提取，这是 Telegram 桌面客户端的固有属性；泄露后只能更换凭据并重新发版。仓库与日志中仍不得出现凭据。
+- 更新检查依赖 GitHub 可达，网络受限时无法自动检查，只能手动下载安装包。
+- 私钥或口令丢失后无法再向已安装用户推送更新；轮换公钥等同让老用户重装。
+- 版本号需人工同步 `tauri.conf.json` 与 Cargo workspace，工作流只做一致性的失败拦截，不做自动提升。

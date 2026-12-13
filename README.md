@@ -2,7 +2,7 @@
 
 以 TDLib 为通信基础、Rust 为业务引擎、React 为交互界面的通用 Telegram 桌面管理平台。架构基准见 [docs/Architecture.md](docs/Architecture.md)。
 
-当前进度：阶段 1 已完成（Workspace、SQLite、日志配置、Tauri 2 壳、React 界面、IPC 与事件桥接）。阶段 2 已完成：TDLib 1.8.70 动态加载、手机号 / 验证码 / 二步验证登录、验证码投递方式与重发倒计时、账号状态事件、未授权账号清理与删除、会话列表与消息历史（含离线缓存）、启动时会话恢复与文本消息发送。阶段 3 已完成：联系人同步与本地备注 / 标签、群组 / 频道简介与成员数、服务端消息搜索（离线回退本地索引）、媒体消息元数据与缩略图预览。阶段 4 已完成：转发映射、原生 / 复制策略、消息类型 / 关键词 / 发送者过滤、可见文本与隐藏链接目标替换（字面量 / 正则，含相册说明文字）、相册整组转发、环路拒绝、失败重试、持久化去重与转发日志。阶段 5 进行中：自动化规则按账号落地，收到消息时求值，命中后原生转发或发送固定文本，执行记录落库并可在界面查询；任务调度、事件监控、日志检索与统计待接入。TDLib 接入方式见 [docs/Decisions.md](docs/Decisions.md)。
+当前进度：阶段 1 已完成（Workspace、SQLite、日志配置、Tauri 2 壳、React 界面、IPC 与事件桥接）。阶段 2 已完成：TDLib 1.8.70 动态加载、手机号 / 验证码 / 二步验证登录、验证码投递方式与重发倒计时、账号状态事件、未授权账号清理与删除、会话列表与消息历史（含离线缓存）、启动时会话恢复与文本消息发送。阶段 3 已完成：联系人同步与本地备注 / 标签、群组 / 频道简介与成员数、服务端消息搜索（离线回退本地索引）、媒体消息元数据与缩略图预览。阶段 4 已完成：转发映射、原生 / 复制策略、消息类型 / 关键词 / 发送者过滤、可见文本与隐藏链接目标替换（字面量 / 正则，含相册说明文字）、相册整组转发、环路拒绝、失败重试、持久化去重与转发日志。阶段 5 进行中：自动化规则按账号落地，收到消息时求值，命中后原生转发或发送固定文本，执行记录落库并可在界面查询；任务调度、事件监控、日志检索与统计待接入。阶段 6 进行中：GitHub Actions CI 与发布流水线、应用内签名更新（检查 / 下载 / 安装 / 重启）已接入；系统托盘、开机启动、备份恢复与多语言待接入。TDLib 接入方式见 [docs/Decisions.md](docs/Decisions.md)。
 
 ## 技术栈
 
@@ -19,8 +19,10 @@
 
 ```text
 teledesk/
+├── .github/workflows/            # CI 与发布流水线
 ├── docs/Architecture.md          # 架构基准文档
 ├── docs/Decisions.md             # 实现决策（TDLib 接入方式等）
+├── docs/Release.md               # 发布、凭据与自动更新流程
 ├── package.json                  # 工作区脚本：委托前端构建、驱动 Tauri CLI
 ├── pnpm-workspace.yaml           # pnpm 工作区（frontend）
 ├── pnpm-lock.yaml
@@ -112,6 +114,13 @@ cargo fmt --all
 
 根目录脚本只是工作区入口：`dev` / `build` 通过 pnpm filter 委托给 `frontend/`，`tauri` 指向 Tauri CLI。
 
+## 发布与更新
+
+- CI：`.github/workflows/ci.yml` 在 push / PR 上执行 Rust fmt、clippy、测试与前端类型检查 / 构建。
+- 发布：推送 `v*` 标签触发 `.github/workflows/release.yml`，校验版本后构建签名 NSIS 安装包并创建草稿 Release。
+- 更新：应用内「系统设置 → 版本与更新」从 GitHub Release 的 `latest.json` 检查更新，签名校验通过后下载安装。
+- Telegram API ID / Hash 由仓库 Secrets 在编译期注入，不进入仓库；完整清单、本地构建方式与密钥轮换说明见 [docs/Release.md](docs/Release.md)。
+
 ## TDLib 原生库
 
 - 版本：TDLib 1.8.70，Windows x64；文件与校验和记录在 [src-tauri/vendor/tdlib/README.md](src-tauri/vendor/tdlib/README.md)，路径为 `vendor/tdlib/x64/<version>/tdjson.dll`。
@@ -158,6 +167,6 @@ cargo fmt --all
 ## 后续步骤
 
 1. 阶段 5 剩余：任务调度（启动恢复、执行记录与重试）、事件监控（事件落库与过滤查询）、日志检索与导出、统计与错误告警。
-2. 阶段 6：安装包与自动更新、系统托盘、开机启动、备份恢复与多语言。
+2. 阶段 6 剩余：系统托盘、开机启动、备份恢复与多语言。
 3. 阶段 4 可选补充：转发队列并发控制、失败记录手动重试、按目标会话限速。
 4. 阶段 3 可选补充：媒体原图 / 文件下载与另存、频道统计、联系人备注导出。

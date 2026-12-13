@@ -2,6 +2,7 @@
   "name": "teledesk",
   "private": true,
   "version": "0.1.0",
+  "packageManager": "pnpm@11.23.0",
   "description": "Teledesk 工作区脚本：委托前端构建并驱动 Tauri CLI",
   "scripts": {
     "dev": "pnpm --filter teledesk-web dev",

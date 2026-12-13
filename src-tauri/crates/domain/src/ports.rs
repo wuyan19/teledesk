@@ -7,8 +7,8 @@ use async_trait::async_trait;
 
 use crate::{
     Account, AccountId, AutomationRule, Chat, ChatId, Contact, DomainError, EventEnvelope,
-    ForwardLog, ForwardMapping, MappingId, Message, MessageId, RuleId, ScheduledTask,
-    TaskExecution, TaskId, UserId,
+    ForwardLog, ForwardMapping, MappingId, Message, MessageId, RuleExecution, RuleId,
+    ScheduledTask, TaskExecution, TaskId, UserId,
 };
 
 /// 账号仓储。
@@ -134,14 +134,22 @@ pub trait ForwardRepository: Send + Sync {
 /// 自动化规则仓储。
 #[async_trait]
 pub trait RuleRepository: Send + Sync {
-    /// 列出全部规则。
-    async fn list(&self) -> Result<Vec<AutomationRule>, DomainError>;
+    /// 列出账号下的全部规则。
+    async fn list(&self, account_id: AccountId) -> Result<Vec<AutomationRule>, DomainError>;
     /// 按标识查询规则。
     async fn find(&self, id: RuleId) -> Result<Option<AutomationRule>, DomainError>;
     /// 新增或更新规则。
     async fn save(&self, rule: &AutomationRule) -> Result<(), DomainError>;
-    /// 删除规则。
+    /// 删除规则；规则执行记录保留，便于追溯。
     async fn delete(&self, id: RuleId) -> Result<bool, DomainError>;
+    /// 追加一条执行记录。
+    async fn append_execution(&self, execution: &RuleExecution) -> Result<(), DomainError>;
+    /// 读取执行记录；`rule_id` 为空时返回全部规则最近记录。
+    async fn list_executions(
+        &self,
+        rule_id: Option<RuleId>,
+        limit: u32,
+    ) -> Result<Vec<RuleExecution>, DomainError>;
 }
 
 /// 定时任务与执行记录仓储。

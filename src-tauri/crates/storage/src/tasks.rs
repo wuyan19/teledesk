@@ -3,8 +3,8 @@
 use async_trait::async_trait;
 use sqlx::SqlitePool;
 use teledesk_domain::{
-    DomainError, ExecutionStatus, ScheduledTask, TaskExecution, TaskId, TaskRepository,
-    TaskSchedule, TaskStatus, TaskType,
+    DomainError, ScheduledTask, TaskExecution, TaskId, TaskRepository, TaskSchedule, TaskStatus,
+    TaskType,
 };
 
 use crate::convert::{from_json, from_millis, storage_error, to_json, to_millis, uuid_from_str};
@@ -97,7 +97,7 @@ impl TryFrom<ExecutionRow> for TaskExecution {
             task_id: TaskId(uuid_from_str(&row.task_id)?),
             started_at: from_millis(row.started_at)?,
             finished_at,
-            status: execution_status_from_str(&row.status)?,
+            status: crate::convert::execution_status_from_str(&row.status)?,
             error: row.error,
         })
     }
@@ -157,7 +157,7 @@ impl TaskRepository for SqliteTaskRepository {
         .bind(execution.task_id.0.to_string())
         .bind(to_millis(execution.started_at))
         .bind(execution.finished_at.map(to_millis))
-        .bind(execution_status_to_str(execution.status))
+        .bind(crate::convert::execution_status_to_str(execution.status))
         .bind(&execution.error)
         .execute(&self.pool)
         .await
@@ -196,24 +196,5 @@ fn task_status_from_str(value: &str) -> Result<TaskStatus, DomainError> {
         "completed" => Ok(TaskStatus::Completed),
         "failed" => Ok(TaskStatus::Failed),
         other => Err(DomainError::Storage(format!("未知任务状态: {other}"))),
-    }
-}
-
-fn execution_status_to_str(status: ExecutionStatus) -> &'static str {
-    match status {
-        ExecutionStatus::Running => "running",
-        ExecutionStatus::Succeeded => "succeeded",
-        ExecutionStatus::Failed => "failed",
-        ExecutionStatus::Cancelled => "cancelled",
-    }
-}
-
-fn execution_status_from_str(value: &str) -> Result<ExecutionStatus, DomainError> {
-    match value {
-        "running" => Ok(ExecutionStatus::Running),
-        "succeeded" => Ok(ExecutionStatus::Succeeded),
-        "failed" => Ok(ExecutionStatus::Failed),
-        "cancelled" => Ok(ExecutionStatus::Cancelled),
-        other => Err(DomainError::Storage(format!("未知执行状态: {other}"))),
     }
 }

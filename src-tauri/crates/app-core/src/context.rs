@@ -41,6 +41,18 @@ impl Services {
         clients: &Arc<TelegramClientRegistry>,
         planner: &Arc<ForwardPlanner>,
     ) -> Self {
+        let messages = Arc::new(MessageService::new(
+            Arc::new(storage.messages()),
+            Arc::clone(clients),
+            Arc::clone(events),
+        ));
+        let rules = Arc::new(RuleService::new(
+            Arc::new(storage.rules()),
+            Arc::new(storage.accounts()),
+            Arc::clone(&messages),
+            Arc::clone(clients),
+            Arc::clone(events),
+        ));
         Self {
             accounts: Arc::new(AccountService::new(
                 Arc::new(storage.accounts()),
@@ -54,21 +66,14 @@ impl Services {
                 Arc::new(storage.contacts()),
                 Arc::clone(clients),
             )),
-            messages: Arc::new(MessageService::new(
-                Arc::new(storage.messages()),
-                Arc::clone(clients),
-                Arc::clone(events),
-            )),
+            messages,
             forwarding: Arc::new(ForwardService::new(
                 Arc::new(storage.forward()),
                 Arc::clone(planner),
                 Arc::clone(clients),
                 Arc::clone(events),
             )),
-            rules: Arc::new(RuleService::new(
-                Arc::new(storage.rules()),
-                Arc::clone(events),
-            )),
+            rules,
             tasks: Arc::new(TaskService::new(Arc::new(storage.tasks()))),
         }
     }
@@ -94,4 +99,6 @@ pub struct AppContext {
     pub services: Services,
     /// 转发事件订阅任务。
     pub forward_task: tokio::task::JoinHandle<()>,
+    /// 自动化规则事件订阅任务。
+    pub rules_task: tokio::task::JoinHandle<()>,
 }

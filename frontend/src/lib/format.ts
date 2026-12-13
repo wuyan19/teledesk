@@ -71,6 +71,7 @@ const eventLabels: Record<string, string> = {
   "forward.completed": "转发完成",
   "forward.failed": "转发失败",
   "automation.triggered": "规则触发",
+  "automation.failed": "规则执行失败",
   "system.error": "系统错误",
   "system.status": "系统状态",
 };

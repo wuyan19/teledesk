@@ -212,6 +212,60 @@ export interface EventEnvelope {
   payload: unknown;
 }
 
+/** 规则触发器；`chatIds` 为空表示任意会话。 */
+export type AutomationTrigger =
+  | { kind: "message_received"; chatIds: number[] }
+  | { kind: "timer"; intervalSeconds: number };
+
+/** 规则条件；全部满足才执行动作。 */
+export type AutomationCondition =
+  | { kind: "keyword_any"; keywords: string[] }
+  | { kind: "keyword_all"; keywords: string[] }
+  | { kind: "message_kind_in"; kinds: MessageKind[] }
+  | { kind: "chat_in"; chatIds: number[] }
+  | { kind: "sender_in"; userIds: number[] }
+  | { kind: "not"; condition: AutomationCondition }
+  | { kind: "all"; conditions: AutomationCondition[] }
+  | { kind: "any"; conditions: AutomationCondition[] };
+
+/** 规则动作。 */
+export type AutomationAction =
+  | { kind: "forward_to"; chatIds: number[] }
+  | { kind: "send_text"; chatId: number; text: string };
+
+/** 自动化规则，归属于单个账号。 */
+export interface AutomationRule {
+  id: string;
+  accountId: string;
+  name: string;
+  enabled: boolean;
+  trigger: AutomationTrigger;
+  conditions: AutomationCondition[];
+  actions: AutomationAction[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type RuleExecutionStatus =
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "cancelled";
+
+/** 一次规则执行记录。 */
+export interface RuleExecution {
+  id: string;
+  ruleId: string;
+  ruleName: string;
+  accountId: string;
+  chatId: number;
+  messageId: number;
+  status: RuleExecutionStatus;
+  detail: string;
+  error: string | null;
+  triggeredAt: string;
+}
+
 export interface CommandError {
   code: string;
   message: string;

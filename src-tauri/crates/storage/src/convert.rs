@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use teledesk_domain::DomainError;
+use teledesk_domain::{DomainError, ExecutionStatus};
 use time::OffsetDateTime;
 
 /// 写入数据库的时间：Unix 毫秒。
@@ -53,4 +53,26 @@ pub fn uuid_from_str(value: &str) -> Result<uuid::Uuid, DomainError> {
 /// 把 SQLx 错误映射为领域错误。
 pub fn storage_error(error: sqlx::Error) -> DomainError {
     DomainError::Storage(error.to_string())
+}
+
+/// 执行状态写入数据库的文本。
+#[must_use]
+pub fn execution_status_to_str(status: ExecutionStatus) -> &'static str {
+    match status {
+        ExecutionStatus::Running => "running",
+        ExecutionStatus::Succeeded => "succeeded",
+        ExecutionStatus::Failed => "failed",
+        ExecutionStatus::Cancelled => "cancelled",
+    }
+}
+
+/// 从数据库文本解析执行状态。
+pub fn execution_status_from_str(value: &str) -> Result<ExecutionStatus, DomainError> {
+    match value {
+        "running" => Ok(ExecutionStatus::Running),
+        "succeeded" => Ok(ExecutionStatus::Succeeded),
+        "failed" => Ok(ExecutionStatus::Failed),
+        "cancelled" => Ok(ExecutionStatus::Cancelled),
+        other => Err(DomainError::Storage(format!("未知执行状态: {other}"))),
+    }
 }

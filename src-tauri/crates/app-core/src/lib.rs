@@ -6,6 +6,7 @@
 mod context;
 mod error;
 mod forward;
+mod rules;
 mod runtime;
 
 pub use context::{AppContext, Services};

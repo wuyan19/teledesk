@@ -1,10 +1,11 @@
 //! 仓储层的 SQLite 集成测试：验证迁移可用、往返转换正确。
 
 use teledesk_domain::{
-    Account, AccountId, AccountRepository, AccountStatus, Chat, ChatId, ChatKind, ChatRepository,
-    DomainEvent, EventRepository, ForwardFilters, ForwardLog, ForwardMapping, ForwardRepository,
-    ForwardStatus, ForwardStrategy, MappingId, MappingStatus, Message, MessageId, MessageKind,
-    MessageMedia, MessageRepository, SettingsRepository,
+    Account, AccountId, AccountRepository, AccountStatus, Action, AutomationRule, Chat, ChatId,
+    ChatKind, ChatRepository, Condition, DomainEvent, EventRepository, ExecutionStatus,
+    ForwardFilters, ForwardLog, ForwardMapping, ForwardRepository, ForwardStatus, ForwardStrategy,
+    MappingId, MappingStatus, Message, MessageId, MessageKind, MessageMedia, MessageRepository,
+    RuleExecution, RuleId, RuleRepository, SettingsRepository, Trigger,
 };
 use teledesk_storage::SqliteStorage;
 use time::OffsetDateTime;
@@ -268,4 +269,94 @@ async fn event_roundtrip() {
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].event_type, "system.status");
     assert_eq!(events[0], envelope);
+}
+
+fn rule(account_id: AccountId) -> AutomationRule {
+    let now = now();
+    AutomationRule {
+        id: RuleId::new(),
+        account_id,
+        name: "关键词转发".to_owned(),
+        enabled: true,
+        trigger: Trigger::MessageReceived {
+            chat_ids: vec![ChatId(-100)],
+        },
+        conditions: vec![Condition::KeywordAny {
+            keywords: vec!["公告".to_owned()],
+        }],
+        actions: vec![Action::ForwardTo {
+            chat_ids: vec![ChatId(-200)],
+        }],
+        created_at: now,
+        updated_at: now,
+    }
+}
+
+#[tokio::test]
+async fn rule_and_execution_roundtrip() {
+    let storage = storage().await;
+    let repository = storage.rules();
+    let account = account();
+    let rule = rule(account.id);
+
+    repository.save(&rule).await.expect("保存规则应成功");
+    assert_eq!(
+        repository.list(account.id).await.expect("列出规则应成功"),
+        vec![rule.clone()]
+    );
+    assert!(
+        repository
+            .list(AccountId::new())
+            .await
+            .expect("列出规则应成功")
+            .is_empty(),
+        "规则按账号隔离"
+    );
+    let loaded = repository
+        .find(rule.id)
+        .await
+        .expect("查询规则应成功")
+        .expect("规则应存在");
+    assert_eq!(loaded, rule);
+
+    let execution = RuleExecution {
+        id: uuid::Uuid::new_v4(),
+        rule_id: rule.id,
+        rule_name: rule.name.clone(),
+        account_id: account.id,
+        chat_id: ChatId(-100),
+        message_id: MessageId(7),
+        status: ExecutionStatus::Failed,
+        detail: "转发 → #-200".to_owned(),
+        error: Some("账号未连接".to_owned()),
+        triggered_at: now(),
+    };
+    repository
+        .append_execution(&execution)
+        .await
+        .expect("写入执行记录应成功");
+
+    assert_eq!(
+        repository
+            .list_executions(Some(rule.id), 10)
+            .await
+            .expect("读取执行记录应成功"),
+        vec![execution.clone()]
+    );
+    assert_eq!(
+        repository
+            .list_executions(None, 10)
+            .await
+            .expect("读取全部执行记录应成功"),
+        vec![execution]
+    );
+
+    assert!(repository.delete(rule.id).await.expect("删除规则应成功"));
+    assert!(
+        repository
+            .find(rule.id)
+            .await
+            .expect("查询规则应成功")
+            .is_none()
+    );
 }

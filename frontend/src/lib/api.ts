@@ -1,6 +1,10 @@
 import type {
   Account,
   AppSettings,
+  AutomationAction,
+  AutomationCondition,
+  AutomationRule,
+  AutomationTrigger,
   Chat,
   Contact,
   ForwardFilters,
@@ -10,6 +14,7 @@ import type {
   LoginState,
   MappingStatus,
   Message,
+  RuleExecution,
   SystemStatus,
 } from "../types/api";
 import { invokeCommand, isTauriRuntime } from "./tauri";
@@ -254,5 +259,68 @@ export const api = {
 
   async forwardLogs(mappingId: string, limit = 50): Promise<ForwardLog[]> {
     return invokeCommand<ForwardLog[]>("forward_logs", { mappingId, limit });
+  },
+
+  async listRules(accountId: string): Promise<AutomationRule[]> {
+    if (!isTauriRuntime()) {
+      return [];
+    }
+    return invokeCommand<AutomationRule[]>("list_rules", { accountId });
+  },
+
+  async createRule(
+    accountId: string,
+    name: string,
+    trigger: AutomationTrigger,
+    conditions: AutomationCondition[],
+    actions: AutomationAction[],
+  ): Promise<AutomationRule> {
+    return invokeCommand<AutomationRule>("rule_create", {
+      accountId,
+      name,
+      trigger,
+      conditions,
+      actions,
+    });
+  },
+
+  async updateRule(
+    ruleId: string,
+    name: string,
+    trigger: AutomationTrigger,
+    conditions: AutomationCondition[],
+    actions: AutomationAction[],
+  ): Promise<AutomationRule> {
+    return invokeCommand<AutomationRule>("rule_update", {
+      ruleId,
+      name,
+      trigger,
+      conditions,
+      actions,
+    });
+  },
+
+  async setRuleEnabled(
+    ruleId: string,
+    enabled: boolean,
+  ): Promise<AutomationRule> {
+    return invokeCommand<AutomationRule>("rule_set_enabled", {
+      ruleId,
+      enabled,
+    });
+  },
+
+  async deleteRule(ruleId: string): Promise<boolean> {
+    return invokeCommand<boolean>("rule_delete", { ruleId });
+  },
+
+  async ruleExecutions(
+    ruleId: string,
+    limit = 50,
+  ): Promise<RuleExecution[]> {
+    return invokeCommand<RuleExecution[]>("rule_executions", {
+      ruleId,
+      limit,
+    });
   },
 };

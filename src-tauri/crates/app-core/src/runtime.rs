@@ -62,6 +62,7 @@ impl App {
 
         let forward_task =
             crate::forward::spawn(Arc::clone(&services.forwarding), Arc::clone(&events));
+        let rules_task = crate::rules::spawn(Arc::clone(&services.rules), Arc::clone(&events));
 
         let context = AppContext {
             config,
@@ -73,6 +74,7 @@ impl App {
             sessions,
             services,
             forward_task,
+            rules_task,
         };
 
         context
@@ -99,6 +101,7 @@ impl App {
     pub async fn shutdown(&self) -> Result<(), CoreError> {
         tracing::info!("开始关闭应用");
         self.context.forward_task.abort();
+        self.context.rules_task.abort();
         self.context.scheduler.shutdown();
 
         for (account_id, client) in self.context.clients.snapshot() {

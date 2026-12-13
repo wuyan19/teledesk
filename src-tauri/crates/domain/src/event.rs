@@ -91,12 +91,25 @@ pub enum DomainEvent {
         /// 失败原因。
         reason: String,
     },
-    /// 自动化规则被触发。
+    /// 自动化规则被触发并开始执行动作。
     AutomationTriggered {
+        /// 规则所属账号。
+        account_id: AccountId,
         /// 规则。
         rule_id: RuleId,
         /// 规则名称。
         rule_name: String,
+    },
+    /// 自动化规则动作执行失败。
+    AutomationFailed {
+        /// 规则所属账号。
+        account_id: AccountId,
+        /// 规则。
+        rule_id: RuleId,
+        /// 规则名称。
+        rule_name: String,
+        /// 失败原因。
+        reason: String,
     },
     /// 系统错误。
     SystemError {
@@ -125,6 +138,7 @@ impl DomainEvent {
             Self::ForwardCompleted { .. } => "forward.completed",
             Self::ForwardFailed { .. } => "forward.failed",
             Self::AutomationTriggered { .. } => "automation.triggered",
+            Self::AutomationFailed { .. } => "automation.failed",
             Self::SystemError { .. } => "system.error",
             Self::SystemStatus { .. } => "system.status",
         }
@@ -135,14 +149,15 @@ impl DomainEvent {
     pub fn account_id(&self) -> Option<AccountId> {
         match self {
             Self::AccountAuthorization { account_id, .. }
-            | Self::TelegramConnection { account_id, .. } => Some(*account_id),
+            | Self::TelegramConnection { account_id, .. }
+            | Self::AutomationTriggered { account_id, .. }
+            | Self::AutomationFailed { account_id, .. } => Some(*account_id),
             Self::NewMessage { message } | Self::MessageUpdated { message } => {
                 Some(message.account_id)
             }
             Self::ForwardStarted { .. }
             | Self::ForwardCompleted { .. }
             | Self::ForwardFailed { .. }
-            | Self::AutomationTriggered { .. }
             | Self::SystemError { .. }
             | Self::SystemStatus { .. } => None,
         }

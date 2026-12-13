@@ -69,6 +69,11 @@ fn main() -> Result<()> {
             commands::forwarding::forward_delete,
             commands::forwarding::forward_logs,
             commands::rules::list_rules,
+            commands::rules::rule_create,
+            commands::rules::rule_update,
+            commands::rules::rule_set_enabled,
+            commands::rules::rule_delete,
+            commands::rules::rule_executions,
             commands::tasks::list_tasks,
         ])
         .setup(|app| {

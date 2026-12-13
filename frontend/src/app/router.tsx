@@ -2,6 +2,7 @@ import { createHashRouter } from "react-router-dom";
 
 import { AppShell } from "../components/layout/AppShell";
 import { AccountsPage } from "../features/accounts/AccountsPage";
+import { AutomationPage } from "../features/automation/AutomationPage";
 import { ChannelsPage } from "../features/channels/ChannelsPage";
 import { ChatsPage } from "../features/chats/ChatsPage";
 import { ContactsPage } from "../features/contacts/ContactsPage";
@@ -20,6 +21,7 @@ const implemented = new Set([
   "channels",
   "messages",
   "forwarding",
+  "automation",
   "settings",
 ]);
 
@@ -42,6 +44,7 @@ export const router = createHashRouter([
       { path: "channels", element: <ChannelsPage /> },
       { path: "messages", element: <MessagesPage /> },
       { path: "forwarding", element: <ForwardingPage /> },
+      { path: "automation", element: <AutomationPage /> },
       { path: "settings", element: <SettingsPage /> },
       ...placeholderRoutes,
     ],

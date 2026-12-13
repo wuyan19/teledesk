@@ -118,6 +118,7 @@ mod tests {
     fn rule(trigger: Trigger, conditions: Vec<Condition>) -> AutomationRule {
         AutomationRule {
             id: RuleId::new(),
+            account_id: AccountId::new(),
             name: "测试规则".to_owned(),
             enabled: true,
             trigger,

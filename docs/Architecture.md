@@ -655,6 +655,7 @@ forward://completed
 forward://failed
 
 automation://triggered
+automation://failed
 
 system://error
 system://status

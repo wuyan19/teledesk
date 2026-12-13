@@ -84,9 +84,7 @@ jobs:
           prerelease: ${{ contains(inputs.tag || github.ref_name, '-') }}
           args: --target x86_64-pc-windows-msvc
           releaseBody: |
-            安装包：`Teledesk_*_x64-setup.exe`（NSIS）。
-            更新包：`*.sig` 与 `latest.json` 由 Tauri 生成，应用内「检查更新」使用。
+            Teledesk __VERSION__
 
-            发布前请确认：
-            - 安装包已内置 Telegram API 凭据（由仓库 Secret 注入）。
-            - 应用内升级签名公钥与 `tauri.conf.json` 中的 `plugins.updater.pubkey` 匹配。
+            下载 `*_x64-setup.exe`（NSIS）安装；发布包已内置 Telegram API 凭据，安装后直接登录。
+            应用内「系统设置 → 版本与更新」可检查签名更新。

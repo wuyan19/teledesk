@@ -2,7 +2,7 @@
 
 以 TDLib 为通信基础、Rust 为业务引擎、React 为交互界面的通用 Telegram 桌面管理平台。架构基准见 [docs/Architecture.md](docs/Architecture.md)。
 
-GitHub：https://github.com/wuyan19/teledesk · 许可证：[MIT](LICENSE)
+GitHub：https://github.com/wuyan19/teledesk · 下载：[Releases](https://github.com/wuyan19/teledesk/releases/latest) · 许可证：[MIT](LICENSE)
 
 [![CI](https://github.com/wuyan19/teledesk/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/wuyan19/teledesk/actions/workflows/ci.yml)
 

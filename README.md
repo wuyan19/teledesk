@@ -143,6 +143,25 @@ cargo fmt --all
 
 开发时可用 `TELEDESK_HOME` 指定根目录（其下 `config/`、`data/`、`logs/`、`cache/`），用 `TELEDESK_CONFIG` 指定配置文件；`TELEDESK_TDJSON_PATH` 可覆盖 `tdjson.dll` 路径。
 
+## 代理
+
+TDLib 不读取 Windows 系统代理，应用按以下顺序选择连接方式：
+
+1. `config.toml` 的 `[proxy]`（显式配置优先）；
+2. 未配置时读取 Windows「系统代理」——Clash 等工具打开「系统代理」即可；
+3. 都没有则直连。
+
+```toml
+[proxy]
+kind = "http"      # http 或 socks5
+server = "127.0.0.1"
+port = 7890
+# username = ""
+# password = ""
+```
+
+使用 TUN / 虚拟网卡模式的工具无需配置：系统代理关闭时应用直连，流量仍由 TUN 接管。当前生效的代理显示在「系统设置 → 运行信息 → 代理」。
+
 ## 界面结构
 
 - 侧边栏按「概览 / 资源 / 自动化 / 系统」分组，对应架构第 4 章的 12 个业务模块。

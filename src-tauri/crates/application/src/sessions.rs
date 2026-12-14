@@ -11,7 +11,7 @@ use teledesk_domain::{
 };
 use teledesk_event_bus::EventBus;
 use teledesk_telegram_adapter::{
-    AuthorizationState, ConnectionState, TdlibClient, TdlibConfig, TdlibUpdate,
+    AuthorizationState, ConnectionState, TdlibClient, TdlibConfig, TdlibProxy, TdlibUpdate,
     TelegramClientRegistry, TelegramMe,
 };
 use time::OffsetDateTime;
@@ -29,6 +29,8 @@ pub struct TelegramSettings {
     pub api_hash: String,
     /// 账号 TDLib 数据根目录。
     pub tdlib_root: PathBuf,
+    /// 连接 Telegram 使用的代理；`None` 表示直连。
+    pub proxy: Option<TdlibProxy>,
 }
 
 impl TelegramSettings {
@@ -292,12 +294,13 @@ impl LoginManager {
     }
 
     async fn spawn_session(&self, account: Account, mode: SessionMode) -> Result<(), AppError> {
-        let config = TdlibConfig::for_account(
+        let mut config = TdlibConfig::for_account(
             account.id,
             self.settings.api_id,
             self.settings.api_hash.clone(),
             self.settings.tdlib_root.join(account.id.to_string()),
         );
+        config.proxy = self.settings.proxy.clone();
         let (client, updates) = TdlibClient::open(config).await?;
 
         let code = Arc::new(Mutex::new(None));

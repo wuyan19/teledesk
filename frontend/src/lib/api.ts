@@ -45,9 +45,10 @@ export const api = {
       return {
         version: "浏览器预览",
         telegramConfigured: false,
-        databasePath: "%LOCALAPPDATA%\\Teledesk\\data\\teledesk.db",
-        dataDir: "%LOCALAPPDATA%\\Teledesk\\data",
-        logDir: "%LOCALAPPDATA%\\Teledesk\\data\\logs",
+        proxy: null,
+        databasePath: "%LOCALAPPDATA%\\Teledesk\\teledesk.db",
+        dataDir: "%LOCALAPPDATA%\\Teledesk",
+        logDir: "%LOCALAPPDATA%\\Teledesk\\logs",
         tdlibLibrary: "tdjson.dll（随应用分发）",
         tdlibVersion: "1.8.70",
       };

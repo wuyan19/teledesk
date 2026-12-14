@@ -47,6 +47,10 @@ export function SettingsPage() {
           <SettingRow label="应用版本" value={settings?.version ?? "—"} />
           <SettingRow label="TDLib 版本" value={settings?.tdlibVersion ?? "—"} />
           <SettingRow label="TDLib 原生库" value={settings?.tdlibLibrary ?? "—"} />
+          <SettingRow
+            label="代理"
+            value={settings?.proxy ?? "直连（未检测到代理）"}
+          />
         </dl>
       </Card>
 

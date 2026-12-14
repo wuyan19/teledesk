@@ -5,9 +5,11 @@
 pub mod config;
 pub mod logging;
 pub mod paths;
+pub mod proxy;
 pub mod security;
 
 pub use config::{AppConfig, ConfigError};
 pub use logging::{LoggingError, LoggingGuard};
 pub use paths::{AppPaths, PathError};
+pub use proxy::{ProxyKind, ProxySettings};
 pub use security::{SecretStore, SecurityError};

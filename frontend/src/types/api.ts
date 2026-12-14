@@ -56,6 +56,7 @@ export interface SystemStatus {
 export interface AppSettings {
   version: string;
   telegramConfigured: boolean;
+  proxy: string | null;
   databasePath: string;
   dataDir: string;
   logDir: string;

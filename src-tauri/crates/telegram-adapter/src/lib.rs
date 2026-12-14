@@ -15,7 +15,8 @@ pub use client::{AuthorizationState, TelegramClient};
 pub use error::TelegramError;
 pub use registry::TelegramClientRegistry;
 pub use tdlib::{
-    AuthCodeInfo, ForwardedMessage, TdlibClient, TdlibConfig, TdlibUpdate, TelegramMe,
+    AuthCodeInfo, ForwardedMessage, TdlibClient, TdlibConfig, TdlibProxy, TdlibProxyKind,
+    TdlibUpdate, TelegramMe,
 };
 pub use update::{ConnectionState, TelegramUpdate};
 

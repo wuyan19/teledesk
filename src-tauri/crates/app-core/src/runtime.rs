@@ -9,9 +9,10 @@ use teledesk_event_bus::EventBus;
 use teledesk_forwarding::ForwardPlanner;
 use teledesk_infrastructure::config::AppConfig;
 use teledesk_infrastructure::paths::AppPaths;
+use teledesk_infrastructure::proxy::{self, ProxyKind};
 use teledesk_scheduler::TokioScheduler;
 use teledesk_storage::SqliteStorage;
-use teledesk_telegram_adapter::TelegramClientRegistry;
+use teledesk_telegram_adapter::{TdlibProxy, TdlibProxyKind, TelegramClientRegistry};
 
 use crate::context::{AppContext, Services};
 use crate::error::CoreError;
@@ -46,6 +47,22 @@ impl App {
         let planner = Arc::new(ForwardPlanner::new());
         let services = Services::build(&storage, &events, &clients, &planner);
 
+        let proxy_settings = proxy::resolve(config.proxy.as_ref());
+        match &proxy_settings {
+            Some(proxy) => tracing::info!(proxy = %proxy.describe(), "Telegram 连接使用代理"),
+            None => tracing::info!("Telegram 连接使用直连（未检测到系统代理）"),
+        }
+        let proxy = proxy_settings.map(|proxy| TdlibProxy {
+            kind: match proxy.kind {
+                ProxyKind::Http => TdlibProxyKind::Http,
+                ProxyKind::Socks5 => TdlibProxyKind::Socks5,
+            },
+            server: proxy.server,
+            port: proxy.port,
+            username: proxy.username,
+            password: proxy.password,
+        });
+
         let sessions = Arc::new(LoginManager::new(
             Arc::new(storage.accounts()),
             Arc::new(storage.chats()),
@@ -56,6 +73,7 @@ impl App {
                 api_id: config.telegram.api_id,
                 api_hash: config.telegram.api_hash.clone(),
                 tdlib_root: config.tdlib_root(&paths),
+                proxy,
             },
         ));
         sessions.restore_sessions().await;

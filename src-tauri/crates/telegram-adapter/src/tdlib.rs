@@ -28,6 +28,30 @@ const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// 认证类请求（提交手机号 / 验证码 / 密码）的超时：跨境网络下 30 秒偏紧。
 const AUTH_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// 代理类型。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TdlibProxyKind {
+    /// HTTP 代理（支持 CONNECT 隧道）。
+    Http,
+    /// SOCKS5 代理。
+    Socks5,
+}
+
+/// TDLib 代理设置，通过 `addProxy` 交给 TDLib。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TdlibProxy {
+    /// 代理类型。
+    pub kind: TdlibProxyKind,
+    /// 代理服务器地址。
+    pub server: String,
+    /// 代理端口。
+    pub port: u16,
+    /// 用户名。
+    pub username: String,
+    /// 密码。
+    pub password: String,
+}
+
 /// TDLib 初始化参数。
 #[derive(Debug, Clone)]
 pub struct TdlibConfig {
@@ -43,6 +67,8 @@ pub struct TdlibConfig {
     pub files_directory: PathBuf,
     /// TDLib 日志级别（0 关闭，1 错误，2 警告…）。
     pub log_verbosity: i32,
+    /// 代理；`None` 表示直连。
+    pub proxy: Option<TdlibProxy>,
 }
 
 impl TdlibConfig {
@@ -62,6 +88,7 @@ impl TdlibConfig {
             database_directory: root.join("db"),
             files_directory: root.join("files"),
             log_verbosity: 1,
+            proxy: None,
         }
     }
 
@@ -83,6 +110,23 @@ impl TdlibConfig {
             "system_version": std::env::consts::OS,
             "application_version": env!("CARGO_PKG_VERSION"),
         })
+    }
+}
+
+/// 构造 TDLib 的 `ProxyType` JSON。
+fn proxy_type_value(proxy: &TdlibProxy) -> Value {
+    match proxy.kind {
+        TdlibProxyKind::Socks5 => json!({
+            "@type": "proxyTypeSocks5",
+            "username": proxy.username,
+            "password": proxy.password,
+        }),
+        TdlibProxyKind::Http => json!({
+            "@type": "proxyTypeHttp",
+            "username": proxy.username,
+            "password": proxy.password,
+            "http_only": false,
+        }),
     }
 }
 
@@ -192,6 +236,12 @@ impl TdlibClient {
             client.inner.close();
             return Err(error);
         }
+        if let Some(proxy) = &client.config.proxy
+            && let Err(error) = client.apply_proxy(proxy).await
+        {
+            // 代理不可用时保留直连机会，不阻断登录流程。
+            tracing::warn!(proxy = %proxy.server, port = proxy.port, %error, "设置 TDLib 代理失败");
+        }
 
         Ok((client, receiver))
     }
@@ -210,6 +260,19 @@ impl TdlibClient {
 
     async fn set_tdlib_parameters(&self) -> Result<(), TelegramError> {
         self.request(self.config.parameters()).await.map(|_| ())
+    }
+
+    /// 通过 `addProxy` 启用代理；TDLib 会立即按新代理重连。
+    async fn apply_proxy(&self, proxy: &TdlibProxy) -> Result<(), TelegramError> {
+        self.request(json!({
+            "@type": "addProxy",
+            "server": proxy.server,
+            "port": proxy.port,
+            "enable": true,
+            "type": proxy_type_value(proxy),
+        }))
+        .await
+        .map(|_| ())
     }
 
     /// 提交手机号，触发验证码发送。
@@ -1729,5 +1792,37 @@ mod tests {
 
         let parsed = parse_update(&update, account()).expect("更新应可解析");
         assert!(matches!(parsed, TdlibUpdate::NewMessage { .. }));
+    }
+}
+
+#[cfg(test)]
+mod proxy_tests {
+    use super::{TdlibProxy, TdlibProxyKind, proxy_type_value};
+
+    #[test]
+    fn builds_socks5_proxy_type() {
+        let value = proxy_type_value(&TdlibProxy {
+            kind: TdlibProxyKind::Socks5,
+            server: "127.0.0.1".to_owned(),
+            port: 7891,
+            username: "user".to_owned(),
+            password: "pass".to_owned(),
+        });
+        assert_eq!(value["@type"], "proxyTypeSocks5");
+        assert_eq!(value["username"], "user");
+        assert_eq!(value["password"], "pass");
+    }
+
+    #[test]
+    fn builds_http_proxy_type_with_connect_support() {
+        let value = proxy_type_value(&TdlibProxy {
+            kind: TdlibProxyKind::Http,
+            server: "127.0.0.1".to_owned(),
+            port: 7890,
+            username: String::new(),
+            password: String::new(),
+        });
+        assert_eq!(value["@type"], "proxyTypeHttp");
+        assert_eq!(value["http_only"], false);
     }
 }

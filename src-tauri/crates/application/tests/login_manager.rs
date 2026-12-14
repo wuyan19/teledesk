@@ -30,6 +30,7 @@ fn manager_with_root(
             api_id,
             api_hash: api_hash.to_owned(),
             tdlib_root,
+            proxy: None,
         },
     )
 }

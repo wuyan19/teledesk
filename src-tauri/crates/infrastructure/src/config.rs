@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::paths::AppPaths;
+use crate::proxy::ProxyKind;
 
 /// 配置文件结构版本。
 pub const CONFIG_VERSION: u32 = 1;
@@ -86,8 +87,10 @@ pub struct LoggingConfig {
 
 /// 代理参数。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct ProxyConfig {
+    /// 代理类型：`http` 或 `socks5`。
+    pub kind: ProxyKind,
     /// 代理服务器。
     pub server: String,
     /// 端口。
@@ -96,6 +99,18 @@ pub struct ProxyConfig {
     pub username: Option<String>,
     /// 密码。
     pub password: Option<String>,
+}
+
+impl Default for ProxyConfig {
+    fn default() -> Self {
+        Self {
+            kind: ProxyKind::Http,
+            server: "127.0.0.1".to_owned(),
+            port: 7890,
+            username: None,
+            password: None,
+        }
+    }
 }
 
 /// 启动行为。

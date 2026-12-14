@@ -64,6 +64,8 @@ pub struct AppSettings {
     pub version: String,
     /// 是否已配置 Telegram API ID / Hash。
     pub telegram_configured: bool,
+    /// 当前生效的代理（含来源说明）；`None` 表示直连。
+    pub proxy: Option<String>,
     /// 业务数据库路径。
     pub database_path: String,
     /// 应用数据目录。
@@ -85,6 +87,8 @@ pub fn app_settings(app: State<'_, App>) -> AppSettings {
         version: env!("CARGO_PKG_VERSION").to_owned(),
         telegram_configured: context.config.telegram.api_id != 0
             && !context.config.telegram.api_hash.is_empty(),
+        proxy: teledesk_infrastructure::proxy::resolve(context.config.proxy.as_ref())
+            .map(|proxy| proxy.describe()),
         database_path: context
             .config
             .database_file(&context.paths)

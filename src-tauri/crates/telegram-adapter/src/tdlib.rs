@@ -130,6 +130,24 @@ fn proxy_type_value(proxy: &TdlibProxy) -> Value {
     }
 }
 
+/// 构造 `addProxy` 请求。
+///
+/// TDLib 1.8.70 起使用对象式参数（`proxy` + `enable` + `comment`）；
+/// 旧版的扁平 `server` / `port` / `type` 会被当作空代理拒绝。
+fn add_proxy_request(proxy: &TdlibProxy) -> Value {
+    json!({
+        "@type": "addProxy",
+        "proxy": {
+            "@type": "proxy",
+            "server": proxy.server,
+            "port": proxy.port,
+            "type": proxy_type_value(proxy),
+        },
+        "enable": true,
+        "comment": "",
+    })
+}
+
 /// 一次转发操作返回的目标消息引用。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForwardedMessage {
@@ -264,15 +282,9 @@ impl TdlibClient {
 
     /// 通过 `addProxy` 启用代理；TDLib 会立即按新代理重连。
     async fn apply_proxy(&self, proxy: &TdlibProxy) -> Result<(), TelegramError> {
-        self.request(json!({
-            "@type": "addProxy",
-            "server": proxy.server,
-            "port": proxy.port,
-            "enable": true,
-            "type": proxy_type_value(proxy),
-        }))
-        .await
-        .map(|_| ())
+        self.request(add_proxy_request(proxy)).await?;
+        tracing::info!(server = %proxy.server, port = proxy.port, "已启用 TDLib 代理");
+        Ok(())
     }
 
     /// 提交手机号，触发验证码发送。
@@ -1797,7 +1809,7 @@ mod tests {
 
 #[cfg(test)]
 mod proxy_tests {
-    use super::{TdlibProxy, TdlibProxyKind, proxy_type_value};
+    use super::{TdlibProxy, TdlibProxyKind, add_proxy_request, proxy_type_value};
 
     #[test]
     fn builds_socks5_proxy_type() {
@@ -1824,5 +1836,22 @@ mod proxy_tests {
         });
         assert_eq!(value["@type"], "proxyTypeHttp");
         assert_eq!(value["http_only"], false);
+    }
+
+    #[test]
+    fn builds_object_style_add_proxy_request() {
+        let request = add_proxy_request(&TdlibProxy {
+            kind: TdlibProxyKind::Http,
+            server: "127.0.0.1".to_owned(),
+            port: 7897,
+            username: String::new(),
+            password: String::new(),
+        });
+        assert_eq!(request["@type"], "addProxy");
+        assert_eq!(request["proxy"]["@type"], "proxy");
+        assert_eq!(request["proxy"]["server"], "127.0.0.1");
+        assert_eq!(request["proxy"]["port"], 7897);
+        assert_eq!(request["proxy"]["type"]["@type"], "proxyTypeHttp");
+        assert_eq!(request["enable"], true);
     }
 }

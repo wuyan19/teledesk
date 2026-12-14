@@ -137,9 +137,9 @@ cargo fmt --all
 | 内容 | 路径 |
 |---|---|
 | 配置 | `%APPDATA%\Teledesk\config.toml` |
-| 业务数据库 | `%LOCALAPPDATA%\Teledesk\data\teledesk.db` |
-| 日志 | `%LOCALAPPDATA%\Teledesk\data\logs` |
-| TDLib 账号数据 | `%LOCALAPPDATA%\Teledesk\data\tdlib\<account-id>` |
+| 业务数据库 | `%LOCALAPPDATA%\Teledesk\teledesk.db` |
+| 日志 | `%LOCALAPPDATA%\Teledesk\logs` |
+| TDLib 账号数据 | `%LOCALAPPDATA%\Teledesk\tdlib\<account-id>` |
 
 开发时可用 `TELEDESK_HOME` 指定根目录（其下 `config/`、`data/`、`logs/`、`cache/`），用 `TELEDESK_CONFIG` 指定配置文件；`TELEDESK_TDJSON_PATH` 可覆盖 `tdjson.dll` 路径。
 

@@ -23,6 +23,10 @@ pub struct LoginStateView {
     pub authorized: bool,
     /// 验证码投递信息。
     pub code: Option<LoginCodeView>,
+    /// 最近一次登录失败原因。
+    pub error: Option<String>,
+    /// 限流解除时间（Unix 毫秒），前端据此倒计时。
+    pub retry_at: Option<i64>,
 }
 
 /// 验证码投递信息。
@@ -67,6 +71,10 @@ pub async fn account_login_state(
         status: state.status,
         authorized: state.authorized,
         code: state.code.map(Into::into),
+        error: state.error,
+        retry_at: state
+            .retry_at
+            .map(|value| (value.unix_timestamp_nanos() / 1_000_000) as i64),
     })
 }
 

@@ -25,6 +25,8 @@ use crate::{AuthorizationState, ConnectionState, TelegramError};
 
 const EVENT_CHANNEL_CAPACITY: usize = 512;
 const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// 认证类请求（提交手机号 / 验证码 / 密码）的超时：跨境网络下 30 秒偏紧。
+const AUTH_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// TDLib 初始化参数。
 #[derive(Debug, Clone)]
@@ -212,31 +214,40 @@ impl TdlibClient {
 
     /// 提交手机号，触发验证码发送。
     pub async fn set_authentication_phone_number(&self, phone: &str) -> Result<(), TelegramError> {
-        self.request(json!({
-            "@type": "setAuthenticationPhoneNumber",
-            "phone_number": phone,
-            "settings": null,
-        }))
+        self.request_with_timeout(
+            json!({
+                "@type": "setAuthenticationPhoneNumber",
+                "phone_number": phone,
+                "settings": null,
+            }),
+            AUTH_REQUEST_TIMEOUT,
+        )
         .await
         .map(|_| ())
     }
 
     /// 提交登录验证码。
     pub async fn check_authentication_code(&self, code: &str) -> Result<(), TelegramError> {
-        self.request(json!({
-            "@type": "checkAuthenticationCode",
-            "code": code,
-        }))
+        self.request_with_timeout(
+            json!({
+                "@type": "checkAuthenticationCode",
+                "code": code,
+            }),
+            AUTH_REQUEST_TIMEOUT,
+        )
         .await
         .map(|_| ())
     }
 
     /// 提交二步验证密码。
     pub async fn check_authentication_password(&self, password: &str) -> Result<(), TelegramError> {
-        self.request(json!({
-            "@type": "checkAuthenticationPassword",
-            "password": password,
-        }))
+        self.request_with_timeout(
+            json!({
+                "@type": "checkAuthenticationPassword",
+                "password": password,
+            }),
+            AUTH_REQUEST_TIMEOUT,
+        )
         .await
         .map(|_| ())
     }
@@ -246,9 +257,12 @@ impl TdlibClient {
     /// TDLib 要求等待 `code_info.timeout` 秒之后才能调用，并会按 `next_type`
     /// 指定的方式重发（常见是从 Telegram 私信切到短信）。
     pub async fn resend_authentication_code(&self) -> Result<(), TelegramError> {
-        self.request(json!({"@type": "resendAuthenticationCode"}))
-            .await
-            .map(|_| ())
+        self.request_with_timeout(
+            json!({"@type": "resendAuthenticationCode"}),
+            AUTH_REQUEST_TIMEOUT,
+        )
+        .await
+        .map(|_| ())
     }
 
     /// 退出登录。

@@ -28,6 +28,7 @@ export function LoginDialog({ open, onClose, telegramConfigured }: LoginDialogPr
   const [password, setPassword] = useState("");
   const [accountId, setAccountId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [retryUntil, setRetryUntil] = useState<number | null>(null);
   const queryClient = useQueryClient();
 
   const country = findCountry(countryIso);
@@ -86,6 +87,7 @@ export function LoginDialog({ open, onClose, telegramConfigured }: LoginDialogPr
       setPassword("");
       setAccountId(null);
       setError(null);
+      setRetryUntil(null);
     }
   }, [open]);
 
@@ -94,6 +96,14 @@ export function LoginDialog({ open, onClose, telegramConfigured }: LoginDialogPr
       void queryClient.invalidateQueries({ queryKey: ["accounts"] });
     }
   }, [status, queryClient]);
+
+  // 失败状态会停止轮询，把限流解除时间留在本地，跨「重新开始」继续倒计时。
+  useEffect(() => {
+    const deadline = loginState?.retryAt;
+    if (deadline) {
+      setRetryUntil((current) => Math.max(current ?? 0, deadline));
+    }
+  }, [loginState?.retryAt]);
 
   const startMutation = useMutation({
     mutationFn: (value: string) => api.startLogin(value),
@@ -140,6 +150,11 @@ export function LoginDialog({ open, onClose, telegramConfigured }: LoginDialogPr
     const remaining = info.sentAt + info.timeoutSeconds * 1000 - now;
     return Math.max(0, Math.ceil(remaining / 1000));
   })();
+
+  /** Telegram 限流剩余秒数；0 表示可以继续操作。 */
+  const retryIn =
+    retryUntil === null ? 0 : Math.max(0, Math.ceil((retryUntil - now) / 1000));
+  const throttled = retryIn > 0;
 
   if (!open) {
     return null;
@@ -219,7 +234,7 @@ export function LoginDialog({ open, onClose, telegramConfigured }: LoginDialogPr
               className="space-y-4"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (canSubmitPhone && telegramConfigured) {
+                if (canSubmitPhone && telegramConfigured && !throttled) {
                   startMutation.mutate(e164);
                 }
               }}
@@ -279,14 +294,16 @@ export function LoginDialog({ open, onClose, telegramConfigured }: LoginDialogPr
               <Button
                 className="w-full"
                 type="submit"
-                disabled={!telegramConfigured || !canSubmitPhone || busy}
+                disabled={
+                  !telegramConfigured || !canSubmitPhone || busy || throttled
+                }
               >
                 {busy ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
                   <ShieldCheck className="h-3.5 w-3.5" />
                 )}
-                发送验证码
+                {throttled ? `${retryIn} 秒后可重试` : "发送验证码"}
               </Button>
             </form>
           ) : (
@@ -306,6 +323,14 @@ export function LoginDialog({ open, onClose, telegramConfigured }: LoginDialogPr
                   <Loader2 className="h-4 w-4 animate-spin text-muted" />
                 )}
               </div>
+
+              {loginState?.error &&
+              status !== "failed" &&
+              status !== "offline" ? (
+                <p className="rounded-lg border border-err/30 bg-err/5 px-3 py-2 text-[11px] leading-relaxed text-err">
+                  {loginState.error}
+                </p>
+              ) : null}
 
               {status === "waiting_for_code" ? (
                 <form
@@ -363,7 +388,7 @@ export function LoginDialog({ open, onClose, telegramConfigured }: LoginDialogPr
                   <Button
                     className="w-full"
                     type="submit"
-                    disabled={!code.trim() || busy}
+                    disabled={!code.trim() || busy || throttled}
                   >
                     {codeMutation.isPending ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -376,14 +401,16 @@ export function LoginDialog({ open, onClose, telegramConfigured }: LoginDialogPr
                     variant="outline"
                     size="sm"
                     onClick={() => resendMutation.mutate()}
-                    disabled={resendIn > 0 || busy}
+                    disabled={resendIn > 0 || busy || throttled}
                   >
                     {resendMutation.isPending ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : null}
-                    {resendIn > 0
-                      ? `${resendIn} 秒后可重新发送`
-                      : "重新发送验证码"}
+                    {throttled
+                      ? `${retryIn} 秒后可重试`
+                      : resendIn > 0
+                        ? `${resendIn} 秒后可重新发送`
+                        : "重新发送验证码"}
                   </Button>
                 </form>
               ) : null}
@@ -414,7 +441,7 @@ export function LoginDialog({ open, onClose, telegramConfigured }: LoginDialogPr
                   <Button
                     className="w-full"
                     type="submit"
-                    disabled={!password || busy}
+                    disabled={!password || busy || throttled}
                   >
                     {passwordMutation.isPending ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -440,8 +467,14 @@ export function LoginDialog({ open, onClose, telegramConfigured }: LoginDialogPr
               {status === "failed" || status === "offline" ? (
                 <div className="space-y-3">
                   <p className="rounded-lg border border-err/30 bg-err/5 px-4 py-3 text-[12px] leading-relaxed text-err">
-                    登录未完成，请检查手机号、验证码或网络后重试。
+                    {loginState?.error ??
+                      "登录未完成，请检查手机号、验证码或网络后重试。"}
                   </p>
+                  {throttled ? (
+                    <p className="rounded-lg border border-warn/30 bg-warn/5 px-4 py-3 text-[12px] leading-relaxed text-warn">
+                      Telegram 要求等待 {retryIn} 秒后再试；反复重试会延长限制时间。
+                    </p>
+                  ) : null}
                   <Button className="w-full" variant="outline" onClick={resetSession}>
                     重新开始
                   </Button>

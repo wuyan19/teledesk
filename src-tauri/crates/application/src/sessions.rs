@@ -74,6 +74,52 @@ pub struct LoginState {
     pub authorized: bool,
     /// 验证码投递信息，仅在等待验证码时有值。
     pub code: Option<LoginCode>,
+    /// 最近一次登录失败原因；登录推进后清空。
+    pub error: Option<String>,
+    /// 限流（HTTP 429 / FloodWait）解除时间；仅限流时有值。
+    pub retry_at: Option<OffsetDateTime>,
+}
+
+/// 一次登录失败记录。
+#[derive(Debug, Clone)]
+struct LoginFailure {
+    /// 可直接展示给用户的错误文本。
+    message: String,
+    /// 限流解除时间。
+    retry_at: Option<OffsetDateTime>,
+}
+
+/// 从 TDLib 错误文本里解析 FloodWait 秒数，例如「retry after 154」。
+fn flood_wait_seconds(message: &str) -> Option<i64> {
+    let lower = message.to_ascii_lowercase();
+    let marker = "retry after ";
+    let start = lower.find(marker)? + marker.len();
+    let digits: String = message[start..]
+        .chars()
+        .take_while(|character| character.is_ascii_digit())
+        .collect();
+    digits.parse::<i64>().ok().filter(|seconds| *seconds > 0)
+}
+
+fn record_failure(
+    failures: &Mutex<HashMap<AccountId, LoginFailure>>,
+    account_id: AccountId,
+    error: impl std::fmt::Display,
+) {
+    let message = error.to_string();
+    let retry_at = flood_wait_seconds(&message)
+        .map(|seconds| OffsetDateTime::now_utc() + time::Duration::seconds(seconds));
+    failures
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(account_id, LoginFailure { message, retry_at });
+}
+
+fn clear_failure(failures: &Mutex<HashMap<AccountId, LoginFailure>>, account_id: AccountId) {
+    failures
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&account_id);
 }
 
 struct SessionContext {
@@ -102,6 +148,7 @@ pub struct LoginManager {
     clients: Arc<TelegramClientRegistry>,
     events: Arc<EventBus>,
     settings: TelegramSettings,
+    failures: Arc<Mutex<HashMap<AccountId, LoginFailure>>>,
     sessions: Mutex<HashMap<AccountId, ActiveSession>>,
 }
 
@@ -123,6 +170,7 @@ impl LoginManager {
             clients,
             events,
             settings,
+            failures: Arc::new(Mutex::new(HashMap::new())),
             sessions: Mutex::new(HashMap::new()),
         }
     }
@@ -253,20 +301,21 @@ impl LoginManager {
         let (client, updates) = TdlibClient::open(config).await?;
 
         let code = Arc::new(Mutex::new(None));
-        let driver = tokio::spawn(drive_session(
-            account.id,
-            account.phone.clone(),
+        let driver = tokio::spawn(drive_session(SessionTask {
+            account_id: account.id,
+            phone: account.phone.clone(),
             mode,
-            Arc::clone(&client),
+            client: Arc::clone(&client),
             updates,
-            Arc::clone(&code),
-            SessionContext {
+            code_state: Arc::clone(&code),
+            failures: Arc::clone(&self.failures),
+            context: SessionContext {
                 accounts: Arc::clone(&self.accounts),
                 messages: Arc::clone(&self.messages),
                 clients: Arc::clone(&self.clients),
                 events: Arc::clone(&self.events),
             },
-        ));
+        }));
         self.clients.register(account.id, Arc::clone(&client));
         self.sessions_guard().insert(
             account.id,
@@ -341,10 +390,20 @@ impl LoginManager {
         if code.is_empty() {
             return Err(DomainError::Validation("验证码不能为空".to_owned()).into());
         }
-        self.client(account_id)?
+        let result = self
+            .client(account_id)?
             .check_authentication_code(code)
-            .await?;
-        Ok(())
+            .await;
+        match result {
+            Ok(()) => {
+                self.clear_failure(account_id);
+                Ok(())
+            }
+            Err(error) => {
+                self.record_failure(account_id, &error);
+                Err(error.into())
+            }
+        }
     }
 
     /// 读取登录态快照：状态 + 验证码投递方式与重发倒计时。
@@ -366,6 +425,13 @@ impl LoginManager {
             })
         };
 
+        let failure = self
+            .failures
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&account_id)
+            .cloned();
+
         Ok(LoginState {
             phone: account.phone,
             display_name: account.display_name,
@@ -376,15 +442,24 @@ impl LoginManager {
             } else {
                 None
             },
+            error: failure.as_ref().map(|failure| failure.message.clone()),
+            retry_at: failure.and_then(|failure| failure.retry_at),
         })
     }
 
     /// 重新发送登录验证码；TDLib 会按 `next_type` 的方式投递（常见为改走短信）。
     pub async fn resend_code(&self, account_id: AccountId) -> Result<(), AppError> {
-        self.client(account_id)?
-            .resend_authentication_code()
-            .await?;
-        Ok(())
+        let result = self.client(account_id)?.resend_authentication_code().await;
+        match result {
+            Ok(()) => {
+                self.clear_failure(account_id);
+                Ok(())
+            }
+            Err(error) => {
+                self.record_failure(account_id, &error);
+                Err(error.into())
+            }
+        }
     }
 
     /// 提交二步验证密码。
@@ -396,10 +471,20 @@ impl LoginManager {
         if password.is_empty() {
             return Err(DomainError::Validation("密码不能为空".to_owned()).into());
         }
-        self.client(account_id)?
+        let result = self
+            .client(account_id)?
             .check_authentication_password(password)
-            .await?;
-        Ok(())
+            .await;
+        match result {
+            Ok(()) => {
+                self.clear_failure(account_id);
+                Ok(())
+            }
+            Err(error) => {
+                self.record_failure(account_id, &error);
+                Err(error.into())
+            }
+        }
     }
 
     /// 退出登录并释放会话。
@@ -483,6 +568,14 @@ impl LoginManager {
         }
     }
 
+    fn record_failure(&self, account_id: AccountId, error: &dyn std::fmt::Display) {
+        record_failure(&self.failures, account_id, error);
+    }
+
+    fn clear_failure(&self, account_id: AccountId) {
+        clear_failure(&self.failures, account_id);
+    }
+
     fn publish_status(&self, account_id: AccountId, status: AccountStatus) -> Result<(), AppError> {
         self.events
             .publish_domain_event(DomainEvent::AccountAuthorization { account_id, status })?;
@@ -496,15 +589,29 @@ impl LoginManager {
     }
 }
 
-async fn drive_session(
+/// 一次登录会话任务的输入。
+struct SessionTask {
     account_id: AccountId,
     phone: String,
     mode: SessionMode,
     client: Arc<TdlibClient>,
-    mut updates: tokio::sync::broadcast::Receiver<TdlibUpdate>,
+    updates: tokio::sync::broadcast::Receiver<TdlibUpdate>,
     code_state: Arc<Mutex<Option<LoginCode>>>,
+    failures: Arc<Mutex<HashMap<AccountId, LoginFailure>>>,
     context: SessionContext,
-) {
+}
+
+async fn drive_session(task: SessionTask) {
+    let SessionTask {
+        account_id,
+        phone,
+        mode,
+        client,
+        mut updates,
+        code_state,
+        failures,
+        context,
+    } = task;
     let SessionContext {
         accounts,
         messages,
@@ -529,6 +636,7 @@ async fn drive_session(
                             if let Err(error) = client.set_authentication_phone_number(&phone).await
                             {
                                 tracing::warn!(%account_id, %error, "提交手机号失败");
+                                record_failure(&failures, account_id, &error);
                                 update_status(
                                     &accounts,
                                     &events,
@@ -554,6 +662,7 @@ async fn drive_session(
                         }
                     },
                     AuthorizationState::WaitCode => {
+                        clear_failure(&failures, account_id);
                         if let Some(info) = code {
                             tracing::info!(
                                 %account_id,
@@ -590,14 +699,22 @@ async fn drive_session(
                         )
                         .await;
                     }
-                    AuthorizationState::Ready => match client.get_me().await {
-                        Ok(me) => update_identity(&accounts, &events, account_id, &me).await,
-                        Err(error) => {
-                            tracing::warn!(%account_id, %error, "读取账号信息失败");
-                            update_status(&accounts, &events, account_id, AccountStatus::Online)
+                    AuthorizationState::Ready => {
+                        clear_failure(&failures, account_id);
+                        match client.get_me().await {
+                            Ok(me) => update_identity(&accounts, &events, account_id, &me).await,
+                            Err(error) => {
+                                tracing::warn!(%account_id, %error, "读取账号信息失败");
+                                update_status(
+                                    &accounts,
+                                    &events,
+                                    account_id,
+                                    AccountStatus::Online,
+                                )
                                 .await;
+                            }
                         }
-                    },
+                    }
                     AuthorizationState::LoggingOut => {
                         update_status(&accounts, &events, account_id, AccountStatus::LoggingOut)
                             .await;
@@ -717,5 +834,27 @@ async fn update_status(
         events.publish_domain_event(DomainEvent::AccountAuthorization { account_id, status })
     {
         tracing::warn!(%account_id, %error, "发布账号状态失败");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::flood_wait_seconds;
+
+    #[test]
+    fn parses_flood_wait_seconds_from_message() {
+        assert_eq!(
+            flood_wait_seconds("Telegram 请求失败（429）: Too Many Requests: retry after 154"),
+            Some(154)
+        );
+    }
+
+    #[test]
+    fn ignores_non_flood_errors() {
+        assert_eq!(
+            flood_wait_seconds("Telegram 请求失败（400）: PHONE_NUMBER_INVALID"),
+            None
+        );
+        assert_eq!(flood_wait_seconds("retry after 0"), None);
     }
 }

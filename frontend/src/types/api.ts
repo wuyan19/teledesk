@@ -36,6 +36,10 @@ export interface LoginState {
   status: AccountStatus;
   authorized: boolean;
   code: LoginCodeInfo | null;
+  /** 最近一次登录失败原因。 */
+  error: string | null;
+  /** 限流解除时间（Unix 毫秒）；仅 Telegram 限流时有值。 */
+  retryAt: number | null;
 }
 
 export interface SystemStatus {

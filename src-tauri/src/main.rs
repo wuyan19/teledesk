@@ -1,3 +1,7 @@
+// 发布构建使用 Windows GUI 子系统，避免双击启动时带出控制台窗口；
+// 调试构建仍保留控制台，便于查看日志。
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 //! Teledesk 桌面端入口。
 //!
 //! 启动顺序：配置 → 日志 → 应用装配（数据库/事件总线/服务）→ Tauri 窗口。

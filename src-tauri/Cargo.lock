@@ -4110,7 +4110,7 @@ dependencies = [
 
 [[package]]
 name = "teledesk"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "serde",
@@ -4132,7 +4132,7 @@ dependencies = [
 
 [[package]]
 name = "teledesk-app-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "serde_json",
  "teledesk-application",
@@ -4151,7 +4151,7 @@ dependencies = [
 
 [[package]]
 name = "teledesk-application"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "teledesk-automation",
@@ -4169,7 +4169,7 @@ dependencies = [
 
 [[package]]
 name = "teledesk-automation"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "teledesk-domain",
  "time",
@@ -4177,7 +4177,7 @@ dependencies = [
 
 [[package]]
 name = "teledesk-domain"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "regex",
@@ -4190,7 +4190,7 @@ dependencies = [
 
 [[package]]
 name = "teledesk-event-bus"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "teledesk-domain",
  "tokio",
@@ -4198,7 +4198,7 @@ dependencies = [
 
 [[package]]
 name = "teledesk-forwarding"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "teledesk-domain",
  "time",
@@ -4206,7 +4206,7 @@ dependencies = [
 
 [[package]]
 name = "teledesk-infrastructure"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "dirs",
  "serde",
@@ -4219,7 +4219,7 @@ dependencies = [
 
 [[package]]
 name = "teledesk-scheduler"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "teledesk-domain",
@@ -4230,7 +4230,7 @@ dependencies = [
 
 [[package]]
 name = "teledesk-storage"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "serde",
@@ -4245,7 +4245,7 @@ dependencies = [
 
 [[package]]
 name = "teledesk-telegram-adapter"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-trait",
  "libloading",

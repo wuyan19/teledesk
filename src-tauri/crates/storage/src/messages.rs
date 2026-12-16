@@ -6,6 +6,7 @@ use teledesk_domain::{
     AccountId, ChatId, DomainError, Message, MessageEntity, MessageId, MessageKind, MessageMedia,
     MessageRepository, UserId,
 };
+use time::OffsetDateTime;
 
 use crate::convert::{from_json, from_millis, storage_error, to_json, to_millis, uuid_from_str};
 
@@ -168,6 +169,17 @@ impl MessageRepository for SqliteMessageRepository {
             .await
             .map_err(storage_error)?;
         rows.into_iter().map(Message::try_from).collect()
+    }
+
+    async fn count_since(&self, since: OffsetDateTime) -> Result<u64, DomainError> {
+        let count =
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM messages WHERE sent_at >= ?")
+                .bind(to_millis(since))
+                .fetch_one(&self.pool)
+                .await
+                .map_err(storage_error)?;
+        u64::try_from(count)
+            .map_err(|error| DomainError::Storage(format!("非法消息计数 {count}: {error}")))
     }
 }
 

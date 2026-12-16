@@ -2,13 +2,13 @@
 
 use teledesk_domain::{
     Account, AccountId, AccountRepository, AccountStatus, Action, AutomationRule, Chat, ChatId,
-    ChatKind, ChatRepository, Condition, DomainEvent, EventRepository, ExecutionStatus,
-    ForwardFilters, ForwardLog, ForwardMapping, ForwardRepository, ForwardStatus, ForwardStrategy,
-    MappingId, MappingStatus, Message, MessageId, MessageKind, MessageMedia, MessageRepository,
-    RuleExecution, RuleId, RuleRepository, SettingsRepository, Trigger,
+    ChatKind, ChatRepository, Condition, DomainEvent, EventEnvelope, EventFilter, EventRepository,
+    ExecutionStatus, ForwardFilters, ForwardLog, ForwardMapping, ForwardRepository, ForwardStatus,
+    ForwardStrategy, MappingId, MappingStatus, Message, MessageId, MessageKind, MessageMedia,
+    MessageRepository, RuleExecution, RuleId, RuleRepository, SettingsRepository, Trigger,
 };
 use teledesk_storage::SqliteStorage;
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 
 async fn storage() -> SqliteStorage {
     let storage = SqliteStorage::connect_in_memory()
@@ -269,6 +269,91 @@ async fn event_roundtrip() {
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].event_type, "system.status");
     assert_eq!(events[0], envelope);
+}
+
+#[tokio::test]
+async fn event_filters_count_and_prune() {
+    let storage = storage().await;
+    let repository = storage.events();
+    let base = now();
+    let account_id = AccountId::new();
+    let events = [
+        EventEnvelope {
+            event_id: uuid::Uuid::new_v4(),
+            event_type: "system.error".to_owned(),
+            version: 1,
+            timestamp: base,
+            account_id: Some(account_id),
+            payload: serde_json::json!({"message": "network down"}),
+        },
+        EventEnvelope {
+            event_id: uuid::Uuid::new_v4(),
+            event_type: "forward.failed".to_owned(),
+            version: 1,
+            timestamp: base - Duration::hours(1),
+            account_id: None,
+            payload: serde_json::json!({"reason": "rate limit"}),
+        },
+        EventEnvelope {
+            event_id: uuid::Uuid::new_v4(),
+            event_type: "message.new".to_owned(),
+            version: 1,
+            timestamp: base - Duration::hours(2),
+            account_id: Some(AccountId::new()),
+            payload: serde_json::json!({"message": {"text": "hello"}}),
+        },
+        EventEnvelope {
+            event_id: uuid::Uuid::new_v4(),
+            event_type: "system.error".to_owned(),
+            version: 1,
+            timestamp: base - Duration::days(4),
+            account_id: None,
+            payload: serde_json::json!({"message": "old error"}),
+        },
+    ];
+    for event in &events {
+        repository.append(event).await.expect("写入事件应成功");
+    }
+
+    let filtered = EventFilter {
+        event_types: vec!["system.error".to_owned(), "forward.failed".to_owned()],
+        keyword: Some("limit".to_owned()),
+        since: Some(base - Duration::hours(3)),
+        limit: 10,
+        ..EventFilter::default()
+    };
+    let found = repository.query(&filtered).await.expect("查询事件应成功");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].event_type, "forward.failed");
+    assert_eq!(
+        repository.count(&filtered).await.expect("统计事件应成功"),
+        1
+    );
+
+    let by_account = EventFilter {
+        account_id: Some(account_id),
+        ..EventFilter::default()
+    };
+    let found = repository.query(&by_account).await.expect("查询事件应成功");
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].event_id, events[0].event_id);
+
+    let like = EventFilter {
+        keyword: Some("100%".to_owned()),
+        ..EventFilter::default()
+    };
+    assert_eq!(
+        repository.count(&like).await.expect("统计事件应成功"),
+        0,
+        "LIKE 通配符应按字面量匹配"
+    );
+
+    let removed = repository
+        .prune(base - Duration::days(1))
+        .await
+        .expect("清理事件应成功");
+    assert_eq!(removed, 1);
+    assert_eq!(repository.list(10).await.expect("读取事件应成功").len(), 3);
 }
 
 fn rule(account_id: AccountId) -> AutomationRule {

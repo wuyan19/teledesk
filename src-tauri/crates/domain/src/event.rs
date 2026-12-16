@@ -5,7 +5,9 @@ use serde_json::Value;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::{AccountId, AccountStatus, ChatId, DomainError, MappingId, Message, MessageId, RuleId};
+use crate::{
+    AccountId, AccountStatus, ChatId, DomainError, MappingId, Message, MessageId, RuleId, TaskId,
+};
 
 /// 事件负载的 schema 版本。负载结构不兼容变更时必须递增。
 pub const EVENT_SCHEMA_VERSION: u32 = 1;
@@ -111,6 +113,15 @@ pub enum DomainEvent {
         /// 失败原因。
         reason: String,
     },
+    /// 定时任务执行失败。
+    TaskFailed {
+        /// 任务。
+        task_id: TaskId,
+        /// 任务名称。
+        task_name: String,
+        /// 失败原因。
+        reason: String,
+    },
     /// 系统错误。
     SystemError {
         /// 出错模块。
@@ -139,6 +150,7 @@ impl DomainEvent {
             Self::ForwardFailed { .. } => "forward.failed",
             Self::AutomationTriggered { .. } => "automation.triggered",
             Self::AutomationFailed { .. } => "automation.failed",
+            Self::TaskFailed { .. } => "task.failed",
             Self::SystemError { .. } => "system.error",
             Self::SystemStatus { .. } => "system.status",
         }
@@ -158,6 +170,7 @@ impl DomainEvent {
             Self::ForwardStarted { .. }
             | Self::ForwardCompleted { .. }
             | Self::ForwardFailed { .. }
+            | Self::TaskFailed { .. }
             | Self::SystemError { .. }
             | Self::SystemStatus { .. } => None,
         }

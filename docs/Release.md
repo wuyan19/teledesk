@@ -37,10 +37,10 @@ pnpm tauri build
 
 ## 发布流程
 
-1. 提升版本号（三处保持一致）：
+1. 提升版本号并保持一致：
    - `src-tauri/tauri.conf.json` 的 `version`；
-   - `src-tauri/Cargo.toml` 的 `[workspace.package] version`；
-   - 前端与文档中出现的版本说明。
+   - `src-tauri/Cargo.toml` 的 `[workspace.package] version`（随后运行 `cargo check` 同步 `Cargo.lock`）；
+   - 根目录 `package.json`、`frontend/package.json` 以及文档中出现的版本说明。
 2. 提交并推送到 `main`，确认 CI 全绿。
 3. 打标签并推送：
 

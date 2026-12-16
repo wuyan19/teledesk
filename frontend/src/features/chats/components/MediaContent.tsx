@@ -57,15 +57,22 @@ export function MediaContent({ accountId, kind, media, mine }: MediaContentProps
             src={previewQuery.data}
             alt={label}
             loading="lazy"
-            className="max-h-52 w-auto max-w-full rounded-md border border-black/5 object-contain"
+            className="max-h-52 w-auto max-w-full rounded-control border border-border/60 object-contain"
           />
         ) : previewQuery.isLoading ? (
-          <div className="h-24 w-40 animate-pulse rounded-md bg-ink/10" />
+          <div
+            className={cn(
+              "h-24 w-40 animate-pulse rounded-control",
+              mine ? "bg-on-primary/10" : "bg-surface-hover",
+            )}
+          />
         ) : (
           <p
             className={cn(
-              "flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[10px]",
-              mine ? "bg-paper/10 text-paper/70" : "bg-ink/5 text-muted",
+              "flex items-center gap-1.5 rounded-control px-2 py-1.5 text-[11px]",
+              mine
+                ? "bg-on-primary/10 text-on-primary"
+                : "bg-surface-hover text-secondary",
             )}
           >
             <ImageOff className="h-3 w-3" strokeWidth={1.75} />
@@ -76,22 +83,22 @@ export function MediaContent({ accountId, kind, media, mine }: MediaContentProps
 
       <div
         className={cn(
-          "flex items-start gap-2 rounded-md px-2.5 py-2",
-          mine ? "bg-paper/10" : "bg-ink/5",
+          "flex items-start gap-2 rounded-control px-2.5 py-2",
+          mine ? "bg-on-primary/10" : "bg-surface-hover",
         )}
       >
         <Icon
           className={cn(
             "mt-0.5 h-3.5 w-3.5 shrink-0",
-            mine ? "text-paper/70" : "text-muted",
+            mine ? "text-on-primary" : "text-secondary",
           )}
           strokeWidth={1.75}
         />
         <div className="min-w-0">
           <p
             className={cn(
-              "truncate text-[11px]",
-              mine ? "text-paper" : "text-ink",
+              "truncate text-[12px]",
+              mine ? "text-on-primary" : "text-ink",
             )}
           >
             {label}
@@ -99,8 +106,8 @@ export function MediaContent({ accountId, kind, media, mine }: MediaContentProps
           {details ? (
             <p
               className={cn(
-                "mt-0.5 font-mono text-[9px]",
-                mine ? "text-paper/60" : "text-muted",
+                "mt-0.5 font-mono text-[11px]",
+                mine ? "text-on-primary" : "text-secondary",
               )}
             >
               {details}

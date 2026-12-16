@@ -1,28 +1,52 @@
-import { NavLink } from "react-router-dom";
+import { ShieldCheck, X } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+import { Link, NavLink } from "react-router-dom";
 
 import { modules, navGroups } from "../../lib/navigation";
 import { cn } from "../../lib/utils";
+import { BrandMark } from "../common/BrandMark";
 
-export function Sidebar() {
+function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   return (
-    <aside className="hidden w-60 shrink-0 flex-col bg-ink md:flex">
-      <div className="flex items-center gap-3 px-5 py-6">
-        <div className="relative flex h-9 w-9 items-center justify-center rounded-md bg-petrol">
-          <span className="font-mono text-lg font-medium leading-none text-paper">T</span>
-          <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-signal ring-2 ring-ink" />
-        </div>
-        <div>
-          <p className="font-mono text-[12px] font-medium tracking-[0.22em] text-paper">
-            TELEDESK
-          </p>
-          <p className="mt-0.5 text-[11px] text-paper/45">Telegram 管理台</p>
-        </div>
+    <>
+      <div className="flex items-start justify-between gap-3 px-5 pt-5 pb-6">
+        <Link
+          to="/"
+          onClick={onNavigate}
+          aria-label="Teledesk 运行概览"
+          className="flex min-w-0 items-center gap-3 rounded-control focus-visible:outline-primary"
+        >
+          <BrandMark className="h-10 w-10 shrink-0" />
+          <span className="min-w-0">
+            <span className="block font-mono text-[12px] font-medium tracking-[0.2em] text-ink">
+              TELEDESK
+            </span>
+            <span className="mt-1 block text-[11px] text-secondary">
+              Telegram 管理台
+            </span>
+          </span>
+        </Link>
+        {onNavigate ? (
+          <button
+            type="button"
+            data-autofocus
+            onClick={onNavigate}
+            aria-label="关闭导航"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-control text-secondary transition-colors hover:bg-surface-hover hover:text-ink focus-visible:outline-primary"
+          >
+            <X className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+        ) : null}
       </div>
 
-      <nav className="flex-1 space-y-6 overflow-y-auto px-3 pb-4">
+      <nav
+        aria-label="主导航"
+        className="flex-1 space-y-5 overflow-y-auto px-3 pb-4"
+      >
         {navGroups.map((group) => (
           <div key={group.key}>
-            <p className="px-2 pb-2 font-mono text-[9px] uppercase tracking-[0.24em] text-paper/30">
+            <p className="px-3 pb-2 text-[11px] font-medium tracking-[0.06em] text-secondary">
               {group.label}
             </p>
             <div className="space-y-0.5">
@@ -35,24 +59,26 @@ export function Sidebar() {
                       key={module.key}
                       to={module.path}
                       end={module.path === "/"}
+                      onClick={onNavigate}
                       className={({ isActive }) =>
                         cn(
-                          "group relative flex items-center gap-3 rounded-md px-3 py-2 text-[13px] transition-colors",
+                          "group relative flex items-center gap-3 rounded-control px-3 py-2 text-[13px] transition-colors duration-150 focus-visible:outline-primary",
                           isActive
-                            ? "bg-paper/10 text-paper"
-                            : "text-paper/55 hover:bg-paper/5 hover:text-paper/85",
+                            ? "bg-surface-selected font-medium text-ink"
+                            : "text-secondary hover:bg-surface-hover hover:text-ink",
                         )
                       }
                     >
                       {({ isActive }) => (
                         <>
-                          <span
+                          <Icon
                             className={cn(
-                              "absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-signal transition-opacity",
-                              isActive ? "opacity-100" : "opacity-0",
+                              "h-4 w-4 shrink-0",
+                              isActive && "text-primary",
                             )}
+                            strokeWidth={1.75}
+                            aria-hidden="true"
                           />
-                          <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
                           <span className="truncate">{module.label}</span>
                         </>
                       )}
@@ -64,15 +90,118 @@ export function Sidebar() {
         ))}
       </nav>
 
-      <div className="border-t border-paper/10 px-5 py-4">
-        <p className="font-mono text-[9px] uppercase tracking-[0.24em] text-paper/30">
-          当前阶段
+      <div className="border-t border-border px-5 py-4">
+        <p className="flex items-center gap-2 text-[12px] text-secondary">
+          <ShieldCheck
+            className="h-3.5 w-3.5 shrink-0 text-muted"
+            strokeWidth={1.75}
+            aria-hidden="true"
+          />
+          本地数据
         </p>
-        <p className="mt-1.5 flex items-center gap-2 text-[12px] text-paper/70">
-          <span className="h-1.5 w-1.5 rounded-full bg-signal" />
-          阶段 2 · Telegram 核心
+        <p className="mt-1 pl-5.5 text-[11px] leading-4 text-muted">
+          账号与凭据只保存在本机
         </p>
       </div>
+    </>
+  );
+}
+
+export function Sidebar() {
+  return (
+    <aside className="hidden w-60 shrink-0 flex-col border-r border-border bg-sidebar md:flex">
+      <SidebarContent />
     </aside>
+  );
+}
+
+/** 窄屏下的模态导航抽屉。 */
+export function MobileSidebar({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  const panelRef = useRef<HTMLElement>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const previousFocus =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== "Tab" || !panelRef.current) {
+        return;
+      }
+      const focusable = Array.from(
+        panelRef.current.querySelectorAll<HTMLElement>(
+          "a[href], button:not([disabled])",
+        ),
+      ).filter((element) => element.offsetParent !== null);
+      if (focusable.length === 0) {
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    const timer = window.setTimeout(() => {
+      panelRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("keydown", handleKeyDown);
+      previousFocus?.focus?.();
+    };
+  }, [open]);
+
+  if (!open) {
+    return null;
+  }
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-40 md:hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-label="主导航"
+    >
+      <button
+        type="button"
+        aria-label="关闭导航"
+        className="animate-overlay-in absolute inset-0 bg-scrim/60"
+        onClick={onClose}
+      />
+      <aside
+        ref={panelRef}
+        className="animate-drawer-in relative flex h-full w-[280px] max-w-[86vw] flex-col border-r border-border bg-sidebar shadow-overlay"
+      >
+        <SidebarContent onNavigate={onClose} />
+      </aside>
+    </div>,
+    document.body,
   );
 }

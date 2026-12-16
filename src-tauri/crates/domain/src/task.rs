@@ -41,11 +41,13 @@ pub enum TaskType {
     /// 执行某条转发映射。
     ForwardMapping {
         /// 映射标识。
+        #[serde(rename = "mappingId", alias = "mapping_id")]
         mapping_id: MappingId,
     },
     /// 执行某条自动化规则。
     AutomationRule {
         /// 规则标识。
+        #[serde(rename = "ruleId", alias = "rule_id")]
         rule_id: RuleId,
     },
 }
@@ -113,4 +115,19 @@ pub enum ExecutionStatus {
     Failed,
     /// 已取消。
     Cancelled,
+}
+
+/// 调度页面使用的任务视图：附加关联账号与规则名称，便于跨账号展示。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TaskOverview {
+    /// 任务本身。
+    #[serde(flatten)]
+    pub task: ScheduledTask,
+    /// 关联规则所属账号；非规则任务为空。
+    pub account_id: Option<crate::AccountId>,
+    /// 关联规则名称；规则已被删除时为空。
+    pub rule_name: Option<String>,
+    /// 是否由定时触发的自动化规则托管；托管任务的状态随规则启停变化。
+    pub managed: bool,
 }

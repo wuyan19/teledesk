@@ -1,7 +1,10 @@
-import { Pause, Play, Plus, Save, Trash2, X } from "lucide-react";
+import { Check, Loader2, Pause, Play, Plus, Save, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
+import { Alert } from "../../../components/common/Alert";
+import { Badge } from "../../../components/common/Badge";
 import { Button } from "../../../components/common/Button";
+import { ConfirmDialog } from "../../../components/common/ConfirmDialog";
 import { chatKindLabels, messageKindLabels } from "../../../lib/format";
 import { cn } from "../../../lib/utils";
 import type {
@@ -26,10 +29,13 @@ interface MappingEditorProps {
   mapping: ForwardMapping | null;
   chats: Chat[];
   saving: boolean;
+  deleting?: boolean;
+  dirty?: boolean;
   error: string | null;
   onSave: (draft: MappingDraft) => void;
   onDelete?: () => void;
   onToggle?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 const kindOptions: MessageKind[] = [
@@ -80,10 +86,13 @@ export function MappingEditor({
   mapping,
   chats,
   saving,
+  deleting = false,
+  dirty = false,
   error,
   onSave,
   onDelete,
   onToggle,
+  onDirtyChange,
 }: MappingEditorProps) {
   const [sourceChatId, setSourceChatId] = useState<number | "">(
     mapping?.sourceChatId ?? chats[0]?.id ?? "",
@@ -113,6 +122,8 @@ export function MappingEditor({
     mapping?.filters.cleanupBlankLines ?? false,
   );
   const [localError, setLocalError] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const markDirty = () => onDirtyChange?.(true);
 
   const sourceChat = useMemo(
     () => chats.find((chat) => chat.id === sourceChatId) ?? null,
@@ -127,6 +138,7 @@ export function MappingEditor({
   }, [chats, sourceChatId]);
 
   const toggleKind = (kind: MessageKind) => {
+    markDirty();
     setKinds((current) =>
       current.includes(kind)
         ? current.filter((item) => item !== kind)
@@ -138,6 +150,7 @@ export function MappingEditor({
     index: number,
     patch: Partial<ForwardReplacement>,
   ) => {
+    markDirty();
     setReplacements((current) =>
       current.map((item, itemIndex) =>
         itemIndex === index ? { ...item, ...patch } : item,
@@ -180,12 +193,12 @@ export function MappingEditor({
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+    <div className="flex flex-col">
+      <div className="space-y-4 px-5 py-4">
         <div>
           <label
             htmlFor="forward-source"
-            className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted"
+            className="field-label"
           >
             源会话
           </label>
@@ -193,6 +206,7 @@ export function MappingEditor({
             id="forward-source"
             value={sourceChatId === "" ? "" : String(sourceChatId)}
             onChange={(event) => {
+              markDirty();
               setSourceChatId(
                 event.target.value ? Number(event.target.value) : "",
               );
@@ -200,7 +214,7 @@ export function MappingEditor({
                 current.filter((id) => id !== Number(event.target.value)),
               );
             }}
-            className="mt-2 h-9 w-full rounded-md border border-line bg-paper px-2.5 text-[12px] text-ink outline-none focus:border-petrol"
+            className="field mt-2"
           >
             <option value="">选择源会话</option>
             {chats.map((chat) => (
@@ -210,14 +224,14 @@ export function MappingEditor({
             ))}
           </select>
           {sourceChat ? (
-            <p className="mt-1 font-mono text-[9px] text-muted">
+            <p className="mt-1 font-mono text-[11px] text-secondary">
               #{sourceChat.id}
             </p>
           ) : null}
         </div>
 
         <div>
-          <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+          <span className="micro-label">
             目标会话
           </span>
           <div className="mt-2">
@@ -225,14 +239,17 @@ export function MappingEditor({
               chats={chats}
               selected={targets}
               sourceChatId={sourceChatId === "" ? null : sourceChatId}
-              onChange={setTargets}
-              disabled={saving}
+              onChange={(chatIds) => {
+                markDirty();
+                setTargets(chatIds);
+              }}
+              disabled={saving || deleting}
             />
           </div>
         </div>
 
         <div>
-          <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+          <span className="micro-label">
             转发策略
           </span>
           <div className="mt-2 grid grid-cols-2 gap-2">
@@ -253,18 +270,29 @@ export function MappingEditor({
               <button
                 key={option.key}
                 type="button"
-                onClick={() => setStrategy(option.key)}
+                onClick={() => {
+                  markDirty();
+                  setStrategy(option.key);
+                }}
+                aria-pressed={strategy === option.key}
                 className={cn(
-                  "rounded-md border px-3 py-2 text-left transition-colors",
+                  "relative rounded-control border px-3 py-2.5 text-left transition-colors focus-visible:outline-primary",
                   strategy === option.key
-                    ? "border-petrol bg-petrol/5"
-                    : "border-line hover:border-petrol/40",
+                    ? "border-primary bg-surface-selected"
+                    : "border-border bg-surface-secondary hover:border-border-strong",
                 )}
               >
-                <span className="block text-[11px] text-ink">
+                {strategy === option.key ? (
+                  <Check
+                    className="absolute top-2.5 right-2.5 h-3.5 w-3.5 text-primary"
+                    strokeWidth={2}
+                    aria-hidden="true"
+                  />
+                ) : null}
+                <span className="block text-[12px] text-ink">
                   {option.title}
                 </span>
-                <span className="mt-0.5 block text-[10px] leading-relaxed text-muted">
+                <span className="mt-0.5 block text-[11px] leading-relaxed text-secondary">
                   {option.hint}
                 </span>
               </button>
@@ -273,20 +301,20 @@ export function MappingEditor({
         </div>
 
         <div>
-          <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+          <span className="micro-label">
             消息类型（不选表示全部）
           </span>
           <div className="mt-2 grid grid-cols-3 gap-1.5">
             {kindOptions.map((kind) => (
               <label
                 key={kind}
-                className="flex cursor-pointer items-center gap-1.5 text-[11px] text-ink"
+                className="flex cursor-pointer items-center gap-1.5 text-[12px] text-ink"
               >
                 <input
                   type="checkbox"
                   checked={kinds.includes(kind)}
                   onChange={() => toggleKind(kind)}
-                  className="h-3.5 w-3.5 accent-petrol"
+                  className="h-3.5 w-3.5 accent-primary"
                 />
                 {messageKindLabels[kind]}
               </label>
@@ -296,49 +324,59 @@ export function MappingEditor({
 
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">
-            <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+            <span className="micro-label">
               关键词（任一命中）
             </span>
             <input
               value={keywords}
-              onChange={(event) => setKeywords(event.target.value)}
+              onChange={(event) => {
+                markDirty();
+                setKeywords(event.target.value);
+              }}
               placeholder="促销, 公告"
-              className="mt-2 h-9 w-full rounded-md border border-line bg-paper px-2.5 text-[12px] text-ink outline-none placeholder:text-muted/50 focus:border-petrol"
+              className="mt-2 h-9 w-full rounded-md border border-border bg-surface-secondary px-2.5 text-[13px] text-ink placeholder:text-muted focus:border-primary"
             />
           </label>
           <label className="block">
-            <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+            <span className="micro-label">
               只转发这些发送者
             </span>
             <input
               value={included}
-              onChange={(event) => setIncluded(event.target.value)}
+              onChange={(event) => {
+                markDirty();
+                setIncluded(event.target.value);
+              }}
               placeholder="用户 ID，逗号分隔"
-              className="mt-2 h-9 w-full rounded-md border border-line bg-paper px-2.5 text-[12px] text-ink outline-none placeholder:text-muted/50 focus:border-petrol"
+              className="mt-2 h-9 w-full rounded-md border border-border bg-surface-secondary px-2.5 text-[13px] text-ink placeholder:text-muted focus:border-primary"
             />
           </label>
           <label className="block">
-            <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+            <span className="micro-label">
               排除这些发送者
             </span>
             <input
               value={excluded}
-              onChange={(event) => setExcluded(event.target.value)}
+              onChange={(event) => {
+                markDirty();
+                setExcluded(event.target.value);
+              }}
               placeholder="用户 ID，逗号分隔"
-              className="mt-2 h-9 w-full rounded-md border border-line bg-paper px-2.5 text-[12px] text-ink outline-none placeholder:text-muted/50 focus:border-petrol"
+              className="mt-2 h-9 w-full rounded-md border border-border bg-surface-secondary px-2.5 text-[13px] text-ink placeholder:text-muted focus:border-primary"
             />
           </label>
         </div>
 
         <div>
           <div className="flex items-center justify-between">
-            <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+            <span className="micro-label">
               文本替换（文本与媒体说明）
             </span>
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() =>
+                onClick={() => {
+                  markDirty();
                   setReplacements((current) => [
                     ...current,
                     {
@@ -349,8 +387,8 @@ export function MappingEditor({
                       urlTo: "",
                       urlUseRegex: false,
                     },
-                  ])
-                }
+                  ]);
+                }}
               >
                 <Plus className="h-3.5 w-3.5" />
                 添加
@@ -361,13 +399,14 @@ export function MappingEditor({
                 {replacements.map((replacement, index) => (
                   <div
                     key={index}
-                    className="rounded-md border border-line bg-paper/40 p-2"
+                    className="rounded-md border border-border bg-surface-secondary p-2"
                   >
                     <div className="flex items-center gap-1.5">
-                      <span className="w-9 shrink-0 font-mono text-[8px] uppercase tracking-[0.12em] text-muted">
+                      <span className="w-9 shrink-0 micro-label">
                         文本
                       </span>
                       <input
+                        aria-label="文本替换的原文或正则"
                         value={replacement.from}
                         onChange={(event) =>
                           updateReplacement(index, {
@@ -379,9 +418,9 @@ export function MappingEditor({
                             ? String.raw`正则，如 \+?8613\d{9}`
                             : "原文"
                         }
-                        className="h-8 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-petrol"
+                        className="h-8 min-w-0 flex-1 rounded-md border border-border bg-surface-secondary px-2 font-mono text-[12px] text-ink focus:border-primary"
                       />
-                      <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[10px] text-muted">
+                      <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[11px] text-secondary">
                         <input
                           type="checkbox"
                           checked={replacement.useRegex}
@@ -390,12 +429,13 @@ export function MappingEditor({
                               useRegex: event.target.checked,
                             })
                           }
-                          className="h-3 w-3 accent-petrol"
+                          className="h-3 w-3 accent-primary"
                         />
                         正则
                       </label>
-                      <span className="text-muted">→</span>
+                      <span className="text-secondary">→</span>
                       <input
+                        aria-label="文本替换后的内容"
                         value={replacement.to}
                         onChange={(event) =>
                           updateReplacement(index, { to: event.target.value })
@@ -405,29 +445,31 @@ export function MappingEditor({
                             ? "替换（可用 $1，留空删除）"
                             : "替换为（留空删除）"
                         }
-                        className="h-8 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-petrol"
+                      className="h-8 min-w-0 flex-1 rounded-md border border-border bg-surface-secondary px-2 font-mono text-[12px] text-ink focus:border-primary"
                       />
                       <Button
                         variant="ghost"
                         size="sm"
                         aria-label="删除替换规则"
-                        onClick={() =>
+                        onClick={() => {
+                          markDirty();
                           setReplacements((current) =>
                             current.filter(
                               (_, itemIndex) => itemIndex !== index,
                             ),
-                          )
-                        }
+                          );
+                        }}
                       >
                         <X className="h-3.5 w-3.5" />
                       </Button>
                     </div>
 
                     <div className="mt-1.5 flex items-center gap-1.5">
-                      <span className="w-9 shrink-0 font-mono text-[8px] uppercase tracking-[0.12em] text-muted">
+                      <span className="w-9 shrink-0 micro-label">
                         链接
                       </span>
                       <input
+                        aria-label="链接替换的原文或正则"
                         value={replacement.urlFrom}
                         onChange={(event) =>
                           updateReplacement(index, {
@@ -439,9 +481,9 @@ export function MappingEditor({
                             ? "链接正则，如 start=A\\d+"
                             : "原链接片段，如 A000001"
                         }
-                        className="h-8 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-petrol"
+                      className="h-8 min-w-0 flex-1 rounded-md border border-border bg-surface-secondary px-2 font-mono text-[12px] text-ink focus:border-primary"
                       />
-                      <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[10px] text-muted">
+                      <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[11px] text-secondary">
                         <input
                           type="checkbox"
                           checked={replacement.urlUseRegex}
@@ -450,12 +492,13 @@ export function MappingEditor({
                               urlUseRegex: event.target.checked,
                             })
                           }
-                          className="h-3 w-3 accent-petrol"
+                          className="h-3 w-3 accent-primary"
                         />
                         正则
                       </label>
-                      <span className="text-muted">→</span>
+                      <span className="text-secondary">→</span>
                       <input
+                        aria-label="链接替换后的地址"
                         value={replacement.urlTo}
                         onChange={(event) =>
                           updateReplacement(index, {
@@ -463,7 +506,7 @@ export function MappingEditor({
                           })
                         }
                         placeholder="新地址（留空移除链接）"
-                        className="h-8 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none focus:border-petrol"
+                        className="h-8 min-w-0 flex-1 rounded-md border border-border bg-surface-secondary px-2 font-mono text-[12px] text-ink focus:border-primary"
                       />
                       <span className="w-6 shrink-0" />
                     </div>
@@ -471,7 +514,7 @@ export function MappingEditor({
                 ))}
               </div>
             )}
-            <p className="mt-2 text-[10px] leading-relaxed text-muted">
+            <p className="mt-2 text-[11px] leading-relaxed text-secondary">
               文本与链接可以只填一侧；替换内容留空表示删除匹配项。链接行替换为
               空会移除点击链接但保留文字；要连可见文字一起删，请在文本行填同样的
               匹配规则。正则使用 Rust regex 语法，替换内容可用{" "}
@@ -479,18 +522,19 @@ export function MappingEditor({
               <span className="font-mono">${"{"}name{"}"}</span>{" "}
               引用捕获组。相册会先整组转发，再逐条替换说明文字。
             </p>
-            <label className="mt-2 flex cursor-pointer items-start gap-2 text-[11px] text-ink">
+            <label className="mt-2 flex cursor-pointer items-start gap-2 text-[12px] text-ink">
               <input
                 type="checkbox"
                 checked={cleanupBlankLines}
-                onChange={(event) =>
-                  setCleanupBlankLines(event.target.checked)
-                }
-                className="mt-0.5 h-3.5 w-3.5 accent-petrol"
+                onChange={(event) => {
+                  markDirty();
+                  setCleanupBlankLines(event.target.checked);
+                }}
+                className="mt-0.5 h-3.5 w-3.5 accent-primary"
               />
               <span>
                 替换后删除空行
-                <span className="mt-0.5 block text-[10px] leading-relaxed text-muted">
+                <span className="mt-0.5 block text-[11px] leading-relaxed text-secondary">
                   连首尾空白一起清理，适合删掉链接后留下的空行；会改变原始排版，按需开启。
                 </span>
               </span>
@@ -498,38 +542,37 @@ export function MappingEditor({
         </div>
 
         {localError ?? error ? (
-          <p className="text-[11px] leading-relaxed text-err">
+          <Alert tone="error" title="保存未完成">
             {localError ?? error}
-          </p>
+          </Alert>
         ) : null}
       </div>
 
-      <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-3">
-        <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-3">
+        <div className="flex flex-wrap items-center gap-1">
+          {dirty ? <Badge tone="warning">未保存</Badge> : null}
           {mapping ? (
             <>
               <Button
-                variant="ghost"
+                variant="danger-ghost"
                 size="sm"
-                className="text-err hover:bg-err/5"
-                disabled={saving}
-                onClick={() => {
-                  if (
-                    window.confirm(
-                      `删除这条转发映射？已有转发记录会保留，但不会再执行。`,
-                    )
-                  ) {
-                    onDelete?.();
-                  }
-                }}
+                disabled={saving || deleting}
+                onClick={() => setDeleteOpen(true)}
               >
-                <Trash2 className="h-3.5 w-3.5" />
-                删除
+                {deleting ? (
+                  <Loader2
+                    className="h-3.5 w-3.5 animate-spin"
+                    strokeWidth={1.75}
+                  />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                )}
+                {deleting ? "删除中…" : "删除"}
               </Button>
               <Button
                 variant="ghost"
                 size="sm"
-                disabled={saving}
+                disabled={saving || deleting}
                 onClick={onToggle}
               >
                 {mapping.status === "enabled" ? (
@@ -547,11 +590,36 @@ export function MappingEditor({
             </>
           ) : null}
         </div>
-        <Button size="sm" onClick={submit} disabled={saving}>
-          <Save className="h-3.5 w-3.5" />
+        <Button
+          size="sm"
+          onClick={submit}
+          disabled={saving || deleting}
+          aria-busy={saving}
+        >
+          {saving ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
+          ) : (
+            <Save className="h-3.5 w-3.5" strokeWidth={1.75} />
+          )}
           {mapping ? "保存修改" : "创建映射"}
         </Button>
       </div>
+      <ConfirmDialog
+        open={deleteOpen}
+        title="删除转发映射？"
+        description="映射删除后不会再执行转发；已有转发记录会保留。"
+        confirmLabel="删除映射"
+        pending={deleting}
+        onCancel={() => {
+          if (!deleting) {
+            setDeleteOpen(false);
+          }
+        }}
+        onConfirm={() => {
+          setDeleteOpen(false);
+          onDelete?.();
+        }}
+      />
     </div>
   );
 }

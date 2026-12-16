@@ -147,7 +147,9 @@ async fn own_outgoing_message_never_triggers_rules() {
         .create(
             account.id,
             "全部消息".to_owned(),
-            Trigger::MessageReceived { chat_ids: vec![] },
+            Trigger::MessageReceived {
+                chat_ids: vec![ChatId(-100)],
+            },
             Vec::new(),
             vec![Action::ForwardTo {
                 chat_ids: vec![ChatId(-200)],
@@ -251,4 +253,69 @@ async fn records_failure_when_account_has_no_client() {
     assert_eq!(stored[0].status, ExecutionStatus::Failed);
     assert_eq!(stored[0].error, executions[0].error);
     assert_eq!(stored[0].detail, executions[0].detail);
+}
+
+#[tokio::test]
+async fn timer_rules_only_support_send_text_without_conditions() {
+    let storage = storage().await;
+    let account = account(Some(42));
+    save_account(&storage, &account).await;
+    let service = service(&storage);
+
+    let error = service
+        .create(
+            account.id,
+            "带条件".to_owned(),
+            Trigger::Timer {
+                interval_seconds: 60,
+            },
+            vec![Condition::KeywordAny {
+                keywords: vec!["公告".to_owned()],
+            }],
+            vec![Action::SendText {
+                chat_id: ChatId(-200),
+                text: "hello".to_owned(),
+            }],
+        )
+        .await
+        .expect_err("定时触发不应接受消息条件");
+    assert!(error.to_string().contains("消息条件"), "{error}");
+
+    let error = service
+        .create(
+            account.id,
+            "转发动作".to_owned(),
+            Trigger::Timer {
+                interval_seconds: 60,
+            },
+            Vec::new(),
+            vec![Action::ForwardTo {
+                chat_ids: vec![ChatId(-200)],
+            }],
+        )
+        .await
+        .expect_err("定时触发不应接受转发动作");
+    assert!(error.to_string().contains("发送文本"), "{error}");
+
+    let rule = service
+        .create(
+            account.id,
+            "定时发送".to_owned(),
+            Trigger::Timer {
+                interval_seconds: 60,
+            },
+            Vec::new(),
+            vec![Action::SendText {
+                chat_id: ChatId(-200),
+                text: "hello".to_owned(),
+            }],
+        )
+        .await
+        .expect("定时发送规则应可创建");
+    assert_eq!(
+        rule.trigger,
+        Trigger::Timer {
+            interval_seconds: 60
+        }
+    );
 }

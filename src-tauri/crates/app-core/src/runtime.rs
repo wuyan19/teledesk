@@ -45,7 +45,16 @@ impl App {
         let clients = Arc::new(TelegramClientRegistry::new());
         let scheduler = Arc::new(TokioScheduler::new());
         let planner = Arc::new(ForwardPlanner::new());
-        let services = Services::build(&storage, &events, &clients, &planner);
+        let log_directory = config.log_directory(&paths);
+        let services = Services::build(
+            &storage,
+            &events,
+            &clients,
+            &planner,
+            &scheduler,
+            &log_directory,
+            config.events.retention_days,
+        );
 
         let proxy_settings = proxy::resolve(config.proxy.as_ref());
         match &proxy_settings {
@@ -76,11 +85,20 @@ impl App {
                 proxy,
             },
         ));
-        sessions.restore_sessions().await;
 
+        // 先订阅再恢复会话，启动期间的授权与连接事件也能进入事件监控。
+        let event_log_task =
+            crate::event_log::spawn(Arc::clone(&services.event_log), Arc::clone(&events));
+        // 转发与自动化也先订阅，避免会话恢复期间到达的新消息没有监听者。
         let forward_task =
             crate::forward::spawn(Arc::clone(&services.forwarding), Arc::clone(&events));
         let rules_task = crate::rules::spawn(Arc::clone(&services.rules), Arc::clone(&events));
+        sessions.restore_sessions().await;
+        if let Err(error) = services.tasks.restore().await {
+            tracing::error!(%error, "恢复定时任务失败");
+        }
+
+        let task_reconcile_task = crate::task_schedule::spawn(Arc::clone(&services.tasks));
 
         let context = AppContext {
             config,
@@ -93,6 +111,8 @@ impl App {
             services,
             forward_task,
             rules_task,
+            event_log_task,
+            task_reconcile_task,
         };
 
         context
@@ -120,6 +140,7 @@ impl App {
         tracing::info!("开始关闭应用");
         self.context.forward_task.abort();
         self.context.rules_task.abort();
+        self.context.task_reconcile_task.abort();
         self.context.scheduler.shutdown();
 
         for (account_id, client) in self.context.clients.snapshot() {
@@ -131,6 +152,7 @@ impl App {
         self.context
             .events
             .publish_domain_event(DomainEvent::SystemStatus { ready: false })?;
+        self.context.event_log_task.abort();
         self.context.storage.close().await;
         tracing::info!("应用已关闭");
         Ok(())

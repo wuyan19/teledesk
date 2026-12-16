@@ -62,6 +62,7 @@ export interface AppSettings {
   logDir: string;
   tdlibLibrary: string;
   tdlibVersion: string;
+  eventRetentionDays: number;
 }
 
 export type ChatKind =
@@ -217,6 +218,67 @@ export interface EventEnvelope {
   payload: unknown;
 }
 
+/** 事件监控查询条件。 */
+export interface EventFilter {
+  eventTypes: string[];
+  accountId: string | null;
+  keyword: string | null;
+  since: string | null;
+  until: string | null;
+  limit: number;
+}
+
+/** 转发投递统计。 */
+export interface ForwardStats {
+  succeeded: number;
+  failed: number;
+  duplicate: number;
+  skipped: number;
+}
+
+/** 最近 24 小时运行概览。 */
+export interface StatsOverview {
+  windowHours: number;
+  accountsTotal: number;
+  accountsOnline: number;
+  chatsTotal: number;
+  groupsTotal: number;
+  channelsTotal: number;
+  messagesRecent: number;
+  forwardsRecent: ForwardStats;
+  forwardSuccessRate: number;
+  rulesTotal: number;
+  tasksTotal: number;
+  tasksEnabled: number;
+  errorsRecent: number;
+  recentErrors: EventEnvelope[];
+}
+
+export type LogLevel = "error" | "warn" | "info" | "debug" | "trace";
+
+/** 日志查询条件。 */
+export interface LogQuery {
+  level: LogLevel | null;
+  keyword: string | null;
+  since: string | null;
+  until: string | null;
+  limit: number;
+}
+
+export interface LogEntry {
+  timestamp: string;
+  level: string;
+  target: string | null;
+  message: string;
+  file: string;
+  raw: string;
+}
+
+export interface LogExport {
+  path: string;
+  lines: number;
+}
+
 /** 规则触发器；`chatIds` 为空表示任意会话。 */
 export type AutomationTrigger =
   | { kind: "message_received"; chatIds: number[] }
@@ -269,6 +331,46 @@ export interface RuleExecution {
   detail: string;
   error: string | null;
   triggeredAt: string;
+}
+
+export type TaskStatus = "enabled" | "paused" | "completed" | "failed";
+
+/** 任务调度方式；`at` 为 RFC 3339 时间。 */
+export type TaskSchedule =
+  | { kind: "once"; at: string }
+  | { kind: "every"; seconds: number };
+
+/** 任务类型；当前执行器只支持自动化规则任务。 */
+export type TaskType =
+  | { kind: "forward_mapping"; mappingId: string }
+  | { kind: "automation_rule"; ruleId: string };
+
+export interface ScheduledTask {
+  id: string;
+  name: string;
+  taskType: TaskType;
+  schedule: TaskSchedule;
+  status: TaskStatus;
+  lastRunAt: string | null;
+  nextRunAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** 调度页任务视图，附带关联账号与托管标记。 */
+export interface TaskOverview extends ScheduledTask {
+  accountId: string | null;
+  ruleName: string | null;
+  managed: boolean;
+}
+
+export interface TaskExecution {
+  id: string;
+  taskId: string;
+  startedAt: string;
+  finishedAt: string | null;
+  status: RuleExecutionStatus;
+  error: string | null;
 }
 
 export interface CommandError {

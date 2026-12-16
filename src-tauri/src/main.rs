@@ -82,6 +82,17 @@ fn main() -> Result<()> {
             commands::rules::rule_delete,
             commands::rules::rule_executions,
             commands::tasks::list_tasks,
+            commands::tasks::list_task_overview,
+            commands::tasks::task_create,
+            commands::tasks::task_update,
+            commands::tasks::task_set_status,
+            commands::tasks::task_delete,
+            commands::tasks::task_run_now,
+            commands::tasks::task_executions,
+            commands::monitoring::list_events,
+            commands::monitoring::list_logs,
+            commands::monitoring::export_logs,
+            commands::monitoring::stats_overview,
         ])
         .setup(|app| {
             events::spawn_bridge(app.handle().clone());

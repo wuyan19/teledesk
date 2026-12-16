@@ -4,8 +4,9 @@ use async_trait::async_trait;
 use sqlx::SqlitePool;
 use teledesk_domain::{
     AccountId, ChatId, DomainError, ForwardFilters, ForwardLog, ForwardMapping, ForwardRepository,
-    ForwardStatus, ForwardStrategy, MappingId, MappingStatus, MessageId,
+    ForwardStats, ForwardStatus, ForwardStrategy, MappingId, MappingStatus, MessageId,
 };
+use time::OffsetDateTime;
 
 use crate::convert::{from_json, from_millis, storage_error, to_json, to_millis, uuid_from_str};
 
@@ -235,6 +236,28 @@ impl ForwardRepository for SqliteForwardRepository {
         .await
         .map_err(storage_error)?;
         Ok(found.is_some())
+    }
+
+    async fn delivery_stats(&self, since: OffsetDateTime) -> Result<ForwardStats, DomainError> {
+        let rows = sqlx::query_as::<_, (String, i64)>(
+            "SELECT status, COUNT(*) FROM forward_logs WHERE attempted_at >= ? GROUP BY status",
+        )
+        .bind(to_millis(since))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(storage_error)?;
+        let mut stats = ForwardStats::default();
+        for (status, count) in rows {
+            let count = u64::try_from(count)
+                .map_err(|error| DomainError::Storage(format!("非法投递计数 {count}: {error}")))?;
+            match forward_status_from_str(&status)? {
+                ForwardStatus::Succeeded => stats.succeeded = count,
+                ForwardStatus::Failed => stats.failed = count,
+                ForwardStatus::Duplicate => stats.duplicate = count,
+                ForwardStatus::Skipped => stats.skipped = count,
+            }
+        }
+        Ok(stats)
     }
 }
 

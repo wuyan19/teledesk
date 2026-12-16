@@ -1,7 +1,10 @@
-import { Pause, Play, Plus, Save, Trash2, X } from "lucide-react";
+import { Loader2, Pause, Play, Plus, Save, Trash2, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 
+import { Alert } from "../../../components/common/Alert";
+import { Badge } from "../../../components/common/Badge";
 import { Button } from "../../../components/common/Button";
+import { ConfirmDialog } from "../../../components/common/ConfirmDialog";
 import { messageKindLabels } from "../../../lib/format";
 import type {
   AutomationAction,
@@ -25,10 +28,13 @@ interface RuleEditorProps {
   rule: AutomationRule | null;
   chats: Chat[];
   saving: boolean;
+  deleting?: boolean;
+  dirty?: boolean;
   error: string | null;
   onSave: (draft: RuleDraft) => void;
   onDelete?: () => void;
   onToggle?: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 const kindOptions: MessageKind[] = [
@@ -156,10 +162,13 @@ export function RuleEditor({
   rule,
   chats,
   saving,
+  deleting = false,
+  dirty = false,
   error,
   onSave,
   onDelete,
   onToggle,
+  onDirtyChange,
 }: RuleEditorProps) {
   const nextKey = useRef(0);
   const keyFor = (prefix: string) => {
@@ -168,6 +177,14 @@ export function RuleEditor({
   };
 
   const [name, setName] = useState(rule?.name ?? "");
+  const [triggerKind, setTriggerKind] = useState<"message_received" | "timer">(
+    rule?.trigger.kind === "timer" ? "timer" : "message_received",
+  );
+  const [timerSeconds, setTimerSeconds] = useState(
+    rule?.trigger.kind === "timer"
+      ? String(rule.trigger.intervalSeconds)
+      : "60",
+  );
   const [triggerChats, setTriggerChats] = useState<number[]>(
     rule?.trigger.kind === "message_received" ? rule.trigger.chatIds : [],
   );
@@ -178,10 +195,13 @@ export function RuleEditor({
     () => rule?.actions.map(toEditableAction) ?? [],
   );
   const [localError, setLocalError] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const markDirty = () => onDirtyChange?.(true);
 
-  const timerTrigger = rule?.trigger.kind === "timer" ? rule.trigger : null;
+  const isTimer = triggerKind === "timer";
 
   const addCondition = (kind: Exclude<EditableCondition["kind"], "raw">) => {
+    markDirty();
     setConditions((current) => [
       ...current,
       kind === "keyword_any" || kind === "keyword_all"
@@ -195,6 +215,7 @@ export function RuleEditor({
   };
 
   const updateCondition = (key: string, patch: Partial<EditableCondition>) => {
+    markDirty();
     setConditions((current) =>
       current.map((item) =>
         item.key === key ? ({ ...item, ...patch } as EditableCondition) : item,
@@ -203,6 +224,7 @@ export function RuleEditor({
   };
 
   const toggleKind = (key: string, kind: MessageKind) => {
+    markDirty();
     setConditions((current) =>
       current.map((item) => {
         if (item.key !== key || item.kind !== "message_kind_in") {
@@ -219,6 +241,7 @@ export function RuleEditor({
   };
 
   const addAction = (kind: EditableAction["kind"]) => {
+    markDirty();
     setActions((current) => [
       ...current,
       kind === "forward_to"
@@ -228,6 +251,7 @@ export function RuleEditor({
   };
 
   const updateAction = (key: string, patch: Partial<EditableAction>) => {
+    markDirty();
     setActions((current) =>
       current.map((item) =>
         item.key === key ? ({ ...item, ...patch } as EditableAction) : item,
@@ -307,74 +331,124 @@ export function RuleEditor({
       setLocalError("至少需要一个动作，且转发目标与文本内容不能为空");
       return;
     }
-    if (draftConditions === null) {
+    let seconds = 0;
+    if (isTimer) {
+      seconds = Number(timerSeconds);
+      if (!Number.isInteger(seconds) || seconds <= 0) {
+        setLocalError("定时触发间隔必须是大于 0 的整数秒");
+        return;
+      }
+      if (draftActions.some((action) => action.kind !== "send_text")) {
+        setLocalError("定时触发只能执行发送文本动作，请先删除转发动作");
+        return;
+      }
+    } else if (draftConditions === null) {
       setLocalError("条件不完整：关键词、消息类型、发送者与会话都不能为空");
       return;
     }
     setLocalError(null);
     onSave({
       name: name.trim(),
-      trigger: timerTrigger ?? {
-        kind: "message_received",
-        chatIds: triggerChats,
-      },
-      conditions: draftConditions,
+      trigger: isTimer
+        ? { kind: "timer", intervalSeconds: seconds }
+        : { kind: "message_received", chatIds: triggerChats },
+      conditions: isTimer ? [] : (draftConditions ?? []),
       actions: draftActions,
     });
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+    <div className="flex flex-col">
+      <div className="space-y-4 px-5 py-4">
         <label className="block">
-          <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+          <span className="micro-label">
             规则名称
           </span>
           <input
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => {
+              markDirty();
+              setName(event.target.value);
+            }}
             placeholder="例如：公告自动转发"
-            className="mt-2 h-9 w-full rounded-md border border-line bg-paper px-2.5 text-[12px] text-ink outline-none placeholder:text-muted/50 focus:border-petrol"
+            className="mt-2 h-9 w-full rounded-md border border-border bg-surface-secondary px-2.5 text-[13px] text-ink placeholder:text-muted focus:border-primary"
           />
         </label>
 
         <div>
-          <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+          <span className="micro-label">
             触发
           </span>
-          {timerTrigger ? (
-            <p className="mt-2 rounded-md border border-line bg-paper/40 px-3 py-2 text-[11px] text-muted">
-              每 {timerTrigger.intervalSeconds} 秒触发（由任务调度器驱动，调度器接入后生效）
-            </p>
+          <select
+            aria-label="触发方式"
+            value={triggerKind}
+            onChange={(event) => {
+              markDirty();
+              setTriggerKind(
+                event.target.value === "timer" ? "timer" : "message_received",
+              );
+            }}
+            className="mt-2 h-9 w-full rounded-md border border-border bg-surface-secondary px-2 text-[13px] text-ink focus:border-primary"
+          >
+            <option value="message_received">收到新消息</option>
+            <option value="timer">定时触发</option>
+          </select>
+          {isTimer ? (
+            <>
+              <label className="mt-2 block">
+                <span className="text-[12px] text-secondary">间隔秒数</span>
+                <input
+                  type="number"
+                  min={1}
+                  value={timerSeconds}
+                  onChange={(event) => {
+                    markDirty();
+                    setTimerSeconds(event.target.value);
+                  }}
+                  className="mt-1.5 h-9 w-full rounded-md border border-border bg-surface-secondary px-2.5 font-mono text-[13px] text-ink focus:border-primary"
+                />
+              </label>
+              <p className="mt-2 rounded-md border border-border bg-surface-secondary px-3 py-2 text-[12px] leading-relaxed text-secondary">
+                每 {timerSeconds || "0"} 秒触发；由任务调度器自动托管，执行记录见任务调度页。
+              </p>
+            </>
           ) : (
             <>
-              <p className="mt-2 text-[11px] text-muted">
-                收到新消息时求值；不选会话表示任意会话。
+              <p className="mt-2 text-[12px] text-secondary">
+                收到他人发来的新消息时求值；自己发出的消息（包括本应用发送和其他设备的同账号消息）不会触发。不选会话表示任意会话。
               </p>
               <div className="mt-2">
                 <TargetPicker
                   chats={chats}
                   selected={triggerChats}
                   sourceChatId={null}
-                  onChange={setTriggerChats}
-                  disabled={saving}
+                  onChange={(chatIds) => {
+                    markDirty();
+                    setTriggerChats(chatIds);
+                  }}
+                  disabled={saving || deleting}
                 />
               </div>
             </>
           )}
         </div>
 
+        {isTimer ? (
+          <p className="text-[12px] leading-relaxed text-secondary">
+            定时触发没有消息上下文，不支持消息条件；只有「发送文本」动作会按间隔执行。
+          </p>
+        ) : (
         <div>
           <div className="flex items-center justify-between">
-            <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+            <span className="micro-label">
               条件（全部满足）
             </span>
-            <span className="font-mono text-[9px] text-muted">
+            <span className="font-mono text-[11px] text-secondary">
               {conditions.length}
             </span>
           </div>
           {conditions.length === 0 ? (
-            <p className="mt-2 text-[11px] text-muted">
+            <p className="mt-2 text-[12px] text-secondary">
               没有条件：账号收到的每条消息都会命中这条规则。
             </p>
           ) : (
@@ -382,10 +456,10 @@ export function RuleEditor({
               {conditions.map((item) => (
                 <div
                   key={item.key}
-                  className="rounded-md border border-line bg-paper/40 p-2"
+                  className="rounded-md border border-border bg-surface-secondary p-2"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] text-muted">
+                    <span className="text-[11px] text-secondary">
                       {item.kind === "raw"
                         ? "组合条件（只读）"
                         : conditionLabels[item.kind]}
@@ -394,11 +468,12 @@ export function RuleEditor({
                       variant="ghost"
                       size="sm"
                       aria-label="删除条件"
-                      onClick={() =>
+                      onClick={() => {
+                        markDirty();
                         setConditions((current) =>
                           current.filter((value) => value.key !== item.key),
-                        )
-                      }
+                        );
+                      }}
                     >
                       <X className="h-3.5 w-3.5" />
                     </Button>
@@ -406,34 +481,36 @@ export function RuleEditor({
 
                   {item.kind === "keyword_any" || item.kind === "keyword_all" ? (
                     <input
+                      aria-label="关键词，逗号分隔"
                       value={item.text}
                       onChange={(event) =>
                         updateCondition(item.key, { text: event.target.value })
                       }
                       placeholder="关键词，逗号分隔"
-                      className="mt-1.5 h-8 w-full rounded-md border border-line bg-surface px-2 text-[11px] text-ink outline-none placeholder:text-muted/50 focus:border-petrol"
+                      className="mt-1.5 h-8 w-full rounded-md border border-border bg-surface-secondary px-2 text-[12px] text-ink placeholder:text-muted focus:border-primary"
                     />
                   ) : item.kind === "sender_in" ? (
                     <input
+                      aria-label="发送者用户 ID，逗号分隔"
                       value={item.text}
                       onChange={(event) =>
                         updateCondition(item.key, { text: event.target.value })
                       }
                       placeholder="用户 ID，逗号分隔"
-                      className="mt-1.5 h-8 w-full rounded-md border border-line bg-surface px-2 font-mono text-[11px] text-ink outline-none placeholder:text-muted/50 focus:border-petrol"
+                      className="mt-1.5 h-8 w-full rounded-md border border-border bg-surface-secondary px-2 font-mono text-[12px] text-ink placeholder:text-muted focus:border-primary"
                     />
                   ) : item.kind === "message_kind_in" ? (
                     <div className="mt-1.5 grid grid-cols-3 gap-1.5">
                       {kindOptions.map((kind) => (
                         <label
                           key={kind}
-                          className="flex cursor-pointer items-center gap-1.5 text-[11px] text-ink"
+                          className="flex cursor-pointer items-center gap-1.5 text-[12px] text-ink"
                         >
                           <input
                             type="checkbox"
                             checked={item.kinds.includes(kind)}
                             onChange={() => toggleKind(item.key, kind)}
-                            className="h-3.5 w-3.5 accent-petrol"
+                            className="h-3.5 w-3.5 accent-primary"
                           />
                           {messageKindLabels[kind]}
                         </label>
@@ -448,11 +525,11 @@ export function RuleEditor({
                         onChange={(chatIds) =>
                           updateCondition(item.key, { chatIds })
                         }
-                        disabled={saving}
+                        disabled={saving || deleting}
                       />
                     </div>
                   ) : (
-                    <p className="mt-1.5 break-all font-mono text-[10px] text-muted">
+                    <p className="mt-1.5 break-all font-mono text-[11px] text-secondary">
                       {JSON.stringify(item.condition)}
                     </p>
                   )}
@@ -474,18 +551,19 @@ export function RuleEditor({
             ))}
           </div>
         </div>
+        )}
 
         <div>
           <div className="flex items-center justify-between">
-            <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-muted">
+            <span className="micro-label">
               动作（按顺序执行）
             </span>
-            <span className="font-mono text-[9px] text-muted">
+            <span className="font-mono text-[11px] text-secondary">
               {actions.length}
             </span>
           </div>
           {actions.length === 0 ? (
-            <p className="mt-2 text-[11px] text-muted">
+            <p className="mt-2 text-[12px] text-secondary">
               还没有动作；命中规则后不会做任何事。
             </p>
           ) : (
@@ -493,21 +571,22 @@ export function RuleEditor({
               {actions.map((item) => (
                 <div
                   key={item.key}
-                  className="rounded-md border border-line bg-paper/40 p-2"
+                  className="rounded-md border border-border bg-surface-secondary p-2"
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] text-muted">
+                    <span className="text-[11px] text-secondary">
                       {item.kind === "forward_to" ? "转发到会话" : "发送文本"}
                     </span>
                     <Button
                       variant="ghost"
                       size="sm"
                       aria-label="删除动作"
-                      onClick={() =>
+                      onClick={() => {
+                        markDirty();
                         setActions((current) =>
                           current.filter((value) => value.key !== item.key),
-                        )
-                      }
+                        );
+                      }}
                     >
                       <X className="h-3.5 w-3.5" />
                     </Button>
@@ -521,12 +600,13 @@ export function RuleEditor({
                         onChange={(chatIds) =>
                           updateAction(item.key, { chatIds })
                         }
-                        disabled={saving}
+                        disabled={saving || deleting}
                       />
                     </div>
                   ) : (
                     <div className="mt-1.5 space-y-1.5">
                       <select
+                        aria-label="发送文本的目标会话"
                         value={item.chatId === "" ? "" : String(item.chatId)}
                         onChange={(event) =>
                           updateAction(item.key, {
@@ -535,7 +615,7 @@ export function RuleEditor({
                               : "",
                           })
                         }
-                        className="h-8 w-full rounded-md border border-line bg-surface px-2 text-[11px] text-ink outline-none focus:border-petrol"
+                        className="h-8 w-full rounded-md border border-border bg-surface-secondary px-2 text-[12px] text-ink focus:border-primary"
                       >
                         <option value="">选择目标会话</option>
                         {chats.map((chat) => (
@@ -545,13 +625,14 @@ export function RuleEditor({
                         ))}
                       </select>
                       <textarea
+                        aria-label="要发送的固定文本"
                         value={item.text}
                         onChange={(event) =>
                           updateAction(item.key, { text: event.target.value })
                         }
                         rows={3}
                         placeholder="要发送的文本"
-                        className="w-full resize-y rounded-md border border-line bg-surface px-2 py-1.5 text-[11px] leading-relaxed text-ink outline-none placeholder:text-muted/50 focus:border-petrol"
+                        className="w-full resize-y rounded-md border border-border bg-surface-secondary px-2 py-1.5 text-[12px] leading-relaxed text-ink placeholder:text-muted focus:border-primary"
                       />
                     </div>
                   )}
@@ -560,14 +641,16 @@ export function RuleEditor({
             </div>
           )}
           <div className="mt-2 flex flex-wrap gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => addAction("forward_to")}
-            >
-              <Plus className="h-3 w-3" />
-              转发到会话
-            </Button>
+            {isTimer ? null : (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => addAction("forward_to")}
+              >
+                <Plus className="h-3 w-3" />
+                转发到会话
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"
@@ -579,40 +662,43 @@ export function RuleEditor({
           </div>
         </div>
 
-        <p className="text-[10px] leading-relaxed text-muted">
-          规则只对所属账号收到的消息求值；自己发出的消息（包括本应用发送的）不会
-          触发规则，因此规则动作产生的新消息不会再次触发同一条规则。
+        <p className="text-[11px] leading-relaxed text-secondary">
+          收到消息触发的规则只对所属账号收到的消息求值；自己发出的消息（包括本应用发送的）不会
+          触发规则，因此规则动作产生的新消息不会再次触发同一条规则。定时触发的规则只执行发送文本动作。
         </p>
 
         {localError ?? error ? (
-          <p className="text-[11px] leading-relaxed text-err">
+          <Alert tone="error" title="保存未完成">
             {localError ?? error}
-          </p>
+          </Alert>
         ) : null}
       </div>
 
-      <div className="flex items-center justify-between gap-2 border-t border-line px-5 py-3">
-        <div className="flex items-center gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-5 py-3">
+        <div className="flex flex-wrap items-center gap-1">
+          {dirty ? <Badge tone="warning">未保存</Badge> : null}
           {rule ? (
             <>
               <Button
-                variant="ghost"
+                variant="danger-ghost"
                 size="sm"
-                className="text-err hover:bg-err/5"
-                disabled={saving}
-                onClick={() => {
-                  if (window.confirm("删除这条规则？执行记录会保留，但不会再执行。")) {
-                    onDelete?.();
-                  }
-                }}
+                disabled={saving || deleting}
+                onClick={() => setDeleteOpen(true)}
               >
-                <Trash2 className="h-3.5 w-3.5" />
-                删除
+                {deleting ? (
+                  <Loader2
+                    className="h-3.5 w-3.5 animate-spin"
+                    strokeWidth={1.75}
+                  />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} />
+                )}
+                {deleting ? "删除中…" : "删除"}
               </Button>
               <Button
                 variant="ghost"
                 size="sm"
-                disabled={saving}
+                disabled={saving || deleting}
                 onClick={onToggle}
               >
                 {rule.enabled ? (
@@ -630,12 +716,36 @@ export function RuleEditor({
             </>
           ) : null}
         </div>
-        <Button size="sm" onClick={submit} disabled={saving}>
-          <Save className="h-3.5 w-3.5" />
+        <Button
+          size="sm"
+          onClick={submit}
+          disabled={saving || deleting}
+          aria-busy={saving}
+        >
+          {saving ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={1.75} />
+          ) : (
+            <Save className="h-3.5 w-3.5" strokeWidth={1.75} />
+          )}
           {rule ? "保存修改" : "创建规则"}
         </Button>
       </div>
+      <ConfirmDialog
+        open={deleteOpen}
+        title="删除自动化规则？"
+        description="规则删除后不会再执行；已有执行记录会保留。"
+        confirmLabel="删除规则"
+        pending={deleting}
+        onCancel={() => {
+          if (!deleting) {
+            setDeleteOpen(false);
+          }
+        }}
+        onConfirm={() => {
+          setDeleteOpen(false);
+          onDelete?.();
+        }}
+      />
     </div>
   );
 }
-

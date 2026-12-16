@@ -15,20 +15,22 @@ export function MessageBubble({ message, accountId, mine }: MessageBubbleProps) 
     <div className={cn("flex", mine ? "justify-end" : "justify-start")}>
       <div
         className={cn(
-          "max-w-[78%] rounded-lg px-3.5 py-2.5",
-          mine ? "bg-petrol text-paper" : "bg-paper text-ink",
+          "max-w-[78%] rounded-[12px] px-3.5 py-2.5",
+          mine
+            ? "bg-primary text-on-primary"
+            : "border border-border bg-surface-secondary text-ink",
         )}
       >
         <div
           className={cn(
-            "flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.12em]",
-            mine ? "text-paper/60" : "text-muted",
+            "flex items-center gap-2 text-[11px]",
+            mine ? "text-on-primary" : "text-secondary",
           )}
         >
           <span>{messageKindLabels[message.kind]}</span>
           <span>{formatTime(message.sentAt)}</span>
           {!mine && message.senderId !== null ? (
-            <span className="truncate">#{message.senderId}</span>
+            <span className="truncate font-mono">#{message.senderId}</span>
           ) : null}
         </div>
 
@@ -43,7 +45,7 @@ export function MessageBubble({ message, accountId, mine }: MessageBubbleProps) 
 
         <p
           className={cn(
-            "mt-1 whitespace-pre-wrap break-words text-[12px] leading-relaxed",
+            "mt-1 text-[13px] leading-6 whitespace-pre-wrap break-words",
             !message.text && !message.media && "italic opacity-70",
           )}
         >

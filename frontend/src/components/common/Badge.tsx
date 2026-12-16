@@ -2,15 +2,23 @@ import type { HTMLAttributes } from "react";
 
 import { cn } from "../../lib/utils";
 
-type BadgeTone = "neutral" | "petrol" | "signal" | "ok" | "warn" | "err";
+export type BadgeTone =
+  | "neutral"
+  | "primary"
+  | "success"
+  | "warning"
+  | "danger"
+  | "info"
+  | "offline";
 
 const toneStyles: Record<BadgeTone, string> = {
-  neutral: "border-line bg-paper text-muted",
-  petrol: "border-petrol/25 bg-petrol/10 text-petrol",
-  signal: "border-signal/30 bg-signal/10 text-signal",
-  ok: "border-ok/25 bg-ok/10 text-ok",
-  warn: "border-warn/25 bg-warn/10 text-warn",
-  err: "border-err/25 bg-err/10 text-err",
+  neutral: "border-border bg-surface-secondary text-secondary",
+  primary: "border-primary/25 bg-primary-soft text-primary",
+  success: "border-success/25 bg-success/10 text-success",
+  warning: "border-warning/25 bg-warning/10 text-warning",
+  danger: "border-danger/25 bg-danger/10 text-danger",
+  info: "border-info/25 bg-info/10 text-info",
+  offline: "border-offline/25 bg-offline/10 text-offline",
 };
 
 interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
@@ -21,7 +29,7 @@ export function Badge({ tone = "neutral", className, ...props }: BadgeProps) {
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.14em]",
+        "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] leading-4 font-medium",
         toneStyles[tone],
         className,
       )}

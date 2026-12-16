@@ -316,10 +316,26 @@ fn validate_rule(rule: &AutomationRule) -> Result<(), AppError> {
     if rule.actions.len() > MAX_ACTIONS {
         return Err(DomainError::Validation(format!("单条规则最多 {MAX_ACTIONS} 个动作")).into());
     }
-    if let Trigger::Timer { interval_seconds } = &rule.trigger
-        && *interval_seconds == 0
-    {
-        return Err(DomainError::Validation("定时触发间隔必须大于 0".to_owned()).into());
+    if let Trigger::Timer { interval_seconds } = &rule.trigger {
+        if *interval_seconds == 0 {
+            return Err(DomainError::Validation("定时触发间隔必须大于 0".to_owned()).into());
+        }
+        if !rule.conditions.is_empty() {
+            return Err(DomainError::Validation(
+                "定时触发器没有消息上下文，不能配置消息条件".to_owned(),
+            )
+            .into());
+        }
+        if rule
+            .actions
+            .iter()
+            .any(|action| !matches!(action, Action::SendText { .. }))
+        {
+            return Err(DomainError::Validation(
+                "定时触发器没有来源消息，只能执行发送文本动作".to_owned(),
+            )
+            .into());
+        }
     }
 
     for condition in &rule.conditions {

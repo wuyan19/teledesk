@@ -2,17 +2,21 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   History,
   Inbox,
+  Loader2,
   MessagesSquare,
   RefreshCw,
   Search,
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
 
+import { Alert } from "../../components/common/Alert";
 import { Button } from "../../components/common/Button";
 import { Card } from "../../components/common/Card";
+import { IconButton } from "../../components/common/IconButton";
+import { LinkButton } from "../../components/common/LinkButton";
 import { PageHeader } from "../../components/common/PageHeader";
+import { EmptyState, LoadingState } from "../../components/common/StateViews";
 import { api } from "../../lib/api";
 import {
   errorMessage,
@@ -62,7 +66,7 @@ export function ChatsPage() {
   const accounts = accountsQuery.data;
   const [accountId, setAccountId] = useState<string | null>(null);
   const [selectedChatId, setSelectedChatId] = useState<number | null>(null);
-  const [draft, setDraft] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [sendError, setSendError] = useState<string | null>(null);
   const [chatFilter, setChatFilter] = useState("");
   const [kindFilter, setKindFilter] = useState<ChatFilter>("all");
@@ -127,17 +131,40 @@ export function ChatsPage() {
     });
   }, [chats, chatFilter, kindFilter]);
 
-  useEffect(() => {
-    if (visibleChats.length > 0 && selectedChatId === null) {
-      setSelectedChatId(visibleChats[0].id);
+  const draftKey =
+    accountId && selectedChatId !== null
+      ? `${accountId}:${selectedChatId}`
+      : null;
+  const draft = draftKey ? (drafts[draftKey] ?? "") : "";
+
+  const updateDraft = (value: string) => {
+    if (!draftKey) {
+      return;
     }
-  }, [visibleChats, selectedChatId]);
+    setDrafts((current) => ({ ...current, [draftKey]: value }));
+  };
 
   useEffect(() => {
     setSelectedChatId(null);
     setSearchOpen(false);
     setSearchText("");
+    setSendError(null);
   }, [accountId]);
+
+  useEffect(() => {
+    if (visibleChats.length === 0) {
+      if (selectedChatId !== null) {
+        setSelectedChatId(null);
+      }
+      return;
+    }
+    if (
+      selectedChatId === null ||
+      !visibleChats.some((chat) => chat.id === selectedChatId)
+    ) {
+      setSelectedChatId(visibleChats[0].id);
+    }
+  }, [visibleChats, selectedChatId]);
 
   const detailQuery = useQuery({
     queryKey: ["chat-detail", accountId, selectedChatId],
@@ -200,17 +227,25 @@ export function ChatsPage() {
   });
 
   const sendMutation = useMutation({
-    mutationFn: (text: string) => {
-      if (!accountId || selectedChatId === null) {
-        throw new Error("请先选择账号与会话");
-      }
-      return api.sendMessage(accountId, selectedChatId, text);
-    },
-    onSuccess: (message: Message) => {
-      setDraft("");
+    mutationFn: (variables: {
+      text: string;
+      accountId: string;
+      chatId: number;
+      draftKey: string;
+    }) =>
+      api.sendMessage(variables.accountId, variables.chatId, variables.text),
+    onSuccess: (message: Message, variables) => {
+      setDrafts((current) => {
+        if (!(variables.draftKey in current)) {
+          return current;
+        }
+        const next = { ...current };
+        delete next[variables.draftKey];
+        return next;
+      });
       setSendError(null);
       queryClient.setQueryData<Message[]>(
-        ["messages", accountId, selectedChatId],
+        ["messages", variables.accountId, variables.chatId],
         (current) => [...(current ?? []), message],
       );
     },
@@ -219,10 +254,22 @@ export function ChatsPage() {
 
   const submitDraft = () => {
     const text = draft.trim();
-    if (!text || !online || sendMutation.isPending) {
+    if (
+      !text ||
+      !online ||
+      sendMutation.isPending ||
+      !accountId ||
+      selectedChatId === null ||
+      !draftKey
+    ) {
       return;
     }
-    sendMutation.mutate(text);
+    sendMutation.mutate({
+      text,
+      accountId,
+      chatId: selectedChatId,
+      draftKey,
+    });
   };
 
   /** 以当前最早一条消息为锚点，向前加载更早的历史。 */
@@ -252,12 +299,13 @@ export function ChatsPage() {
 
   useEffect(() => {
     setHistoryError(null);
-  }, [selectedChatId]);
-
-  useEffect(() => {
-    searchMutation.reset();
+    setSendError(null);
     setSearchOpen(false);
-  }, [accountId]);
+    setSearchText("");
+    searchMutation.reset();
+    // 仅响应会话切换；searchMutation 的方法引用稳定。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedChatId]);
 
   const runSearch = () => {
     const keyword = searchText.trim();
@@ -277,13 +325,12 @@ export function ChatsPage() {
     chats.find((chat) => chat.id === chatId)?.title ?? `#${chatId}`;
 
   return (
-    <div className="mx-auto max-w-6xl">
+    <div className="mx-auto w-full max-w-[1240px]">
       <PageHeader
-        eyebrow="Resources"
         title="会话管理"
         description="从 Telegram 同步会话与最近消息；本地索引只保存必要元数据，历史仍由 TDLib 管理。"
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <label className="sr-only" htmlFor="account-select">
               选择账号
             </label>
@@ -292,7 +339,7 @@ export function ChatsPage() {
               value={accountId ?? ""}
               onChange={(event) => setAccountId(event.target.value || null)}
               disabled={!accounts?.length}
-              className="h-8 rounded-md border border-line bg-surface px-2 font-mono text-[11px] text-ink disabled:opacity-45"
+              className="field h-8 w-auto min-w-[160px] pr-2 font-mono text-[12px]"
             >
               {(accounts ?? []).map((item) => (
                 <option key={item.id} value={item.id}>
@@ -311,6 +358,7 @@ export function ChatsPage() {
                 }
               }}
               disabled={!accountId || chatsQuery.isFetching}
+              aria-busy={chatsQuery.isFetching}
             >
               <RefreshCw
                 className={
@@ -318,6 +366,7 @@ export function ChatsPage() {
                     ? "h-3.5 w-3.5 animate-spin"
                     : "h-3.5 w-3.5"
                 }
+                strokeWidth={1.75}
               />
               刷新
             </Button>
@@ -325,33 +374,45 @@ export function ChatsPage() {
         }
       />
 
-      {!accountsQuery.isLoading && !accounts?.length ? (
-        <Card className="mt-6 flex flex-col items-center justify-center gap-2 px-6 py-16 text-center">
-          <Inbox className="h-6 w-6 text-muted/50" strokeWidth={1.5} />
-          <p className="text-[13px] text-muted">尚未登录账号</p>
-          <p className="max-w-sm text-[11px] leading-relaxed text-muted/70">
-            登录 Telegram 账号后即可同步会话列表与历史消息。
-          </p>
-          <Link
-            to="/accounts"
-            className="mt-2 text-[12px] text-petrol underline-offset-4 hover:underline"
-          >
-            前往账号管理
-          </Link>
+      {accountsQuery.isPending ? (
+        <Card className="mt-6">
+          <LoadingState label="正在读取账号…" />
+        </Card>
+      ) : accountsQuery.isError ? (
+        <Alert tone="error" className="mt-6" title="无法读取账号">
+          {errorMessage(accountsQuery.error)}
+        </Alert>
+      ) : !accounts?.length ? (
+        <Card className="mt-6">
+          <EmptyState
+            icon={Inbox}
+            title="尚未登录账号"
+            description="登录 Telegram 账号后即可同步会话列表与历史消息。"
+            action={
+              <LinkButton to="/accounts" variant="outline" size="sm">
+                前往账号管理
+              </LinkButton>
+            }
+            className="py-16"
+          />
         </Card>
       ) : (
-        <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(280px,340px)_1fr]">
-          <Card className="flex max-h-[660px] flex-col overflow-hidden">
-            <header className="space-y-2.5 border-b border-line px-4 py-3">
+        <div className="mt-6 grid gap-4 lg:h-[calc(100dvh-250px)] lg:min-h-[560px] lg:grid-cols-[minmax(280px,330px)_minmax(0,1fr)]">
+          <Card className="flex max-h-[380px] flex-col overflow-hidden lg:h-full lg:max-h-none">
+            <header className="space-y-3 border-b border-border px-4 py-3">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-[13px] font-medium text-ink">会话</h2>
-                  <span className="font-mono text-[10px] text-muted">
+                <div className="flex items-baseline gap-2">
+                  <h2 className="text-[14px] font-medium text-ink">会话</h2>
+                  <span className="font-mono text-[11px] text-secondary">
                     {visibleChats.length}/{chats.length}
                   </span>
                 </div>
                 {chatsQuery.isFetching ? (
-                  <span className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+                  <span className="flex items-center gap-1.5 text-[11px] text-secondary">
+                    <Loader2
+                      className="h-3.5 w-3.5 animate-spin"
+                      strokeWidth={1.75}
+                    />
                     同步中
                   </span>
                 ) : null}
@@ -359,15 +420,27 @@ export function ChatsPage() {
 
               <div className="relative">
                 <Search
-                  className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted/60"
+                  className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted"
                   strokeWidth={1.75}
+                  aria-hidden="true"
                 />
                 <input
                   value={chatFilter}
                   onChange={(event) => setChatFilter(event.target.value)}
                   placeholder="按标题、用户名或 ID 过滤"
-                  className="h-8 w-full rounded-md border border-line bg-paper pr-2 pl-8 text-[11px] text-ink outline-none transition-colors placeholder:text-muted/50 focus:border-petrol"
+                  aria-label="过滤会话"
+                  className="field h-8 pr-8 pl-8 text-[12px]"
                 />
+                {chatFilter ? (
+                  <IconButton
+                    label="清除筛选"
+                    size="sm"
+                    className="absolute top-1/2 right-1 -translate-y-1/2"
+                    onClick={() => setChatFilter("")}
+                  >
+                    <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  </IconButton>
+                ) : null}
               </div>
 
               <div className="flex items-center gap-1">
@@ -375,12 +448,13 @@ export function ChatsPage() {
                   <button
                     key={filter.key}
                     type="button"
+                    aria-pressed={kindFilter === filter.key}
                     onClick={() => setKindFilter(filter.key)}
                     className={cn(
-                      "rounded-full px-2.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.12em] transition-colors",
+                      "rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-primary",
                       kindFilter === filter.key
-                        ? "bg-petrol/10 text-petrol"
-                        : "text-muted hover:text-ink",
+                        ? "bg-primary text-on-primary"
+                          : "text-secondary hover:bg-surface-hover hover:text-ink",
                     )}
                   >
                     {filter.label}
@@ -389,25 +463,56 @@ export function ChatsPage() {
               </div>
             </header>
 
-            {chatsQuery.isError ? (
-              <p className="px-4 py-4 text-[11px] leading-relaxed text-err">
-                无法同步会话：{errorMessage(chatsQuery.error)}
-              </p>
-            ) : visibleChats.length === 0 ? (
-              <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-12 text-center">
-                <MessagesSquare
-                  className="h-5 w-5 text-muted/50"
-                  strokeWidth={1.5}
-                />
-                <p className="text-[12px] text-muted">
-                  {chats.length === 0 ? "暂无会话" : "没有匹配的会话"}
-                </p>
-                <p className="text-[10px] leading-relaxed text-muted/70">
-                  {chats.length === 0
-                    ? "需要账号在线并已登录 TDLib。"
-                    : "调整关键词或类型筛选后重试。"}
-                </p>
+            {chatsQuery.isPending ? (
+              <LoadingState label="正在同步会话…" className="flex-1" />
+            ) : chatsQuery.isError ? (
+              <div className="p-3">
+                <Alert tone="error" title="无法同步会话">
+                  {errorMessage(chatsQuery.error)}
+                </Alert>
               </div>
+            ) : visibleChats.length === 0 ? (
+              <EmptyState
+                icon={MessagesSquare}
+                title={chats.length === 0 ? "暂无会话" : "没有匹配的会话"}
+                description={
+                  chats.length === 0
+                    ? "需要账号在线并已登录 TDLib。"
+                    : "调整关键词或类型筛选后重试。"
+                }
+                action={
+                  chats.length === 0 ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void chatsQuery.refetch()}
+                      disabled={chatsQuery.isFetching}
+                    >
+                      <RefreshCw
+                        className={
+                          chatsQuery.isFetching
+                            ? "h-3.5 w-3.5 animate-spin"
+                            : "h-3.5 w-3.5"
+                        }
+                        strokeWidth={1.75}
+                      />
+                      重新同步
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setChatFilter("");
+                        setKindFilter("all");
+                      }}
+                    >
+                      清除筛选
+                    </Button>
+                  )
+                }
+                className="flex-1 py-10"
+              />
             ) : (
               <ChatList
                 chats={visibleChats}
@@ -417,16 +522,18 @@ export function ChatsPage() {
             )}
           </Card>
 
-          <Card className="flex max-h-[660px] min-h-[560px] flex-col overflow-hidden">
+          <Card className="flex h-[620px] max-h-[calc(100dvh-160px)] min-h-[420px] flex-col overflow-hidden lg:h-full lg:max-h-none">
             {selectedChat ? (
               <>
-                <header className="flex items-center justify-between border-b border-line px-5 py-3">
+                <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3">
                   <div className="min-w-0">
-                    <p className="truncate text-[13px] text-ink">
+                    <p className="truncate text-[14px] font-medium text-ink">
                       {selectedChat.title}
                     </p>
-                    <p className="mt-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
-                      最近 {messages.length} 条消息
+                    <p className="mt-0.5 text-[11px] text-secondary">
+                      {messagesQuery.isPending
+                        ? "正在读取消息…"
+                        : `最近 ${messages.length} 条消息`}
                     </p>
                   </div>
                   <div className="flex items-center gap-1">
@@ -437,21 +544,31 @@ export function ChatsPage() {
                       disabled={!online || historyPending || messages.length === 0}
                     >
                       {historyPending ? (
-                        <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                        <RefreshCw
+                          className="h-3.5 w-3.5 animate-spin"
+                          strokeWidth={1.75}
+                        />
                       ) : (
-                        <History className="h-3.5 w-3.5" />
+                        <History
+                          className="h-3.5 w-3.5"
+                          strokeWidth={1.75}
+                        />
                       )}
                       更早
                     </Button>
                     <Button
                       variant="ghost"
                       size="sm"
+                      aria-expanded={searchOpen}
                       onClick={() => {
                         setSearchOpen((open) => !open);
                         searchMutation.reset();
                       }}
                     >
-                      <Search className="h-3.5 w-3.5" />
+                      <Search
+                        className="h-3.5 w-3.5"
+                        strokeWidth={1.75}
+                      />
                       搜索
                     </Button>
                     <Button
@@ -466,8 +583,9 @@ export function ChatsPage() {
                             ? "h-3.5 w-3.5 animate-spin"
                             : "h-3.5 w-3.5"
                         }
+                        strokeWidth={1.75}
                       />
-                      消息
+                      刷新
                     </Button>
                   </div>
                 </header>
@@ -479,29 +597,39 @@ export function ChatsPage() {
                 />
 
                 {searchOpen ? (
-                  <div className="border-b border-line bg-paper/30 px-4 py-2.5">
-                    <div className="flex items-center gap-2">
-                      <input
-                        value={searchText}
-                        onChange={(event) => setSearchText(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter") {
-                            event.preventDefault();
-                            runSearch();
-                          }
-                          if (event.key === "Escape") {
-                            setSearchOpen(false);
-                          }
-                        }}
-                        placeholder="搜索消息关键词"
-                        className="h-8 flex-1 rounded-md border border-line bg-surface px-2.5 text-[11px] text-ink outline-none focus:border-petrol"
-                      />
+                  <div className="border-b border-border bg-surface-secondary px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="relative min-w-[200px] flex-1">
+                        <Search
+                          className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-muted"
+                          strokeWidth={1.75}
+                          aria-hidden="true"
+                        />
+                        <input
+                          value={searchText}
+                          onChange={(event) => setSearchText(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                              event.preventDefault();
+                              runSearch();
+                            }
+                            if (event.key === "Escape") {
+                              event.stopPropagation();
+                              setSearchOpen(false);
+                            }
+                          }}
+                          placeholder="搜索消息关键词"
+                          aria-label="搜索消息关键词"
+                          className="field h-8 pl-8 text-[12px]"
+                        />
+                      </div>
                       <select
                         value={searchScope}
                         onChange={(event) =>
                           setSearchScope(event.target.value as "chat" | "all")
                         }
-                        className="h-8 rounded-md border border-line bg-surface px-2 font-mono text-[10px] text-ink"
+                        aria-label="搜索范围"
+                        className="field h-8 w-auto pr-2 text-[12px]"
                       >
                         <option value="all">全部会话</option>
                         <option value="chat">当前会话</option>
@@ -514,37 +642,43 @@ export function ChatsPage() {
                         }
                       >
                         {searchMutation.isPending ? (
-                          <RefreshCw className="h-3 w-3 animate-spin" />
+                          <RefreshCw
+                            className="h-3.5 w-3.5 animate-spin"
+                            strokeWidth={1.75}
+                          />
                         ) : (
-                          <Search className="h-3 w-3" />
+                          <Search
+                            className="h-3.5 w-3.5"
+                            strokeWidth={1.75}
+                          />
                         )}
                         搜索
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
+                      <IconButton
+                        label="关闭搜索"
                         onClick={() => {
                           setSearchOpen(false);
+                          setSearchText("");
                           searchMutation.reset();
                         }}
                       >
-                        <X className="h-3.5 w-3.5" />
-                      </Button>
+                        <X className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      </IconButton>
                     </div>
 
                     {searchMutation.isError ? (
-                      <p className="mt-2 text-[11px] text-err">
+                      <Alert tone="error" className="mt-2">
                         {errorMessage(searchMutation.error)}
-                      </p>
+                      </Alert>
                     ) : null}
 
                     {searchMutation.data ? (
-                      <div className="mt-2 max-h-52 divide-y divide-line overflow-y-auto rounded-md border border-line bg-surface">
-                        <p className="px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.14em] text-muted">
+                      <div className="mt-2 max-h-52 divide-y divide-border overflow-y-auto rounded-control border border-border bg-surface">
+                        <p className="micro-label border-b border-border px-3 py-2">
                           找到 {searchMutation.data.length} 条
                         </p>
                         {searchMutation.data.length === 0 ? (
-                          <p className="px-3 py-2 text-[11px] text-muted">
+                          <p className="px-3 py-3 text-[12px] text-secondary">
                             没有匹配的消息。
                           </p>
                         ) : (
@@ -553,17 +687,17 @@ export function ChatsPage() {
                               key={`${message.chatId}-${message.id}`}
                               type="button"
                               onClick={() => openSearchResult(message)}
-                              className="block w-full px-3 py-2 text-left transition-colors hover:bg-paper/70"
+                              className="block w-full px-3 py-2 text-left transition-colors hover:bg-surface-hover focus-visible:-outline-offset-2 focus-visible:outline-primary"
                             >
-                              <span className="flex items-center gap-2 font-mono text-[9px] uppercase tracking-[0.12em] text-muted">
+                              <span className="flex items-center gap-2 text-[11px] text-secondary">
                                 <span className="truncate">
                                   {chatTitle(message.chatId)}
                                 </span>
-                                <span className="ml-auto shrink-0">
+                                <span className="ml-auto shrink-0 font-mono">
                                   {formatTime(message.sentAt)}
                                 </span>
                               </span>
-                              <span className="mt-0.5 block truncate text-[11px] text-ink">
+                              <span className="mt-0.5 block truncate text-[12px] text-ink">
                                 {message.text ??
                                   `[${messageKindLabels[message.kind]}]`}
                               </span>
@@ -576,43 +710,47 @@ export function ChatsPage() {
                 ) : null}
 
                 {historyError ? (
-                  <p className="px-5 pt-3 text-[11px] leading-relaxed text-err">
+                  <Alert tone="error" className="mx-4 mt-3">
                     加载更早消息失败：{historyError}
-                  </p>
+                  </Alert>
                 ) : null}
 
-                {messagesQuery.isError ? (
-                  <p className="px-5 py-4 text-[11px] leading-relaxed text-err">
-                    无法读取消息：{errorMessage(messagesQuery.error)}
-                  </p>
+                {messagesQuery.isPending ? (
+                  <LoadingState
+                    label="正在读取消息…"
+                    className="flex-1"
+                  />
+                ) : messagesQuery.isError ? (
+                  <div className="flex-1 p-4">
+                    <Alert tone="error" title="无法读取消息">
+                      {errorMessage(messagesQuery.error)}
+                    </Alert>
+                  </div>
                 ) : (
                   <MessageList
                     messages={messages}
                     accountId={accountId ?? ""}
                     currentUserId={account?.telegramUserId ?? null}
+                    conversationKey={`${accountId ?? ""}:${selectedChatId ?? ""}`}
                   />
                 )}
 
                 <MessageComposer
                   online={online}
                   draft={draft}
-                  onDraftChange={setDraft}
+                  onDraftChange={updateDraft}
                   onSend={submitDraft}
                   pending={sendMutation.isPending}
                   error={sendError}
                 />
               </>
             ) : (
-              <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-12 text-center">
-                <MessagesSquare
-                  className="h-6 w-6 text-muted/50"
-                  strokeWidth={1.5}
-                />
-                <p className="text-[13px] text-muted">选择一个会话</p>
-                <p className="text-[11px] leading-relaxed text-muted/70">
-                  左侧会话列表来自 Telegram；选择后加载最近消息。
-                </p>
-              </div>
+              <EmptyState
+                icon={MessagesSquare}
+                title="选择一个会话"
+                description="左侧会话列表来自 Telegram；选择后加载最近消息。"
+                className="flex-1"
+              />
             )}
           </Card>
         </div>

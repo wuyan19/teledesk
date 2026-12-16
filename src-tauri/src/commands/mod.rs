@@ -8,6 +8,7 @@ pub mod chats;
 pub mod contacts;
 pub mod error;
 pub mod forwarding;
+pub mod monitoring;
 pub mod rules;
 pub mod system;
 pub mod tasks;

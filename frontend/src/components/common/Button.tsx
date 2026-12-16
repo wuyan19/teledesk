@@ -3,18 +3,20 @@ import type { ButtonHTMLAttributes } from "react";
 
 import { cn } from "../../lib/utils";
 
-const buttonStyles = cva(
-  "inline-flex items-center justify-center gap-2 rounded-md text-[13px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal disabled:cursor-not-allowed disabled:opacity-45",
+export const buttonStyles = cva(
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-control text-[13px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary active:brightness-95 disabled:cursor-not-allowed disabled:opacity-45",
   {
     variants: {
       variant: {
-        primary: "bg-petrol text-paper hover:bg-petrol-dark",
+        primary: "bg-primary text-on-primary hover:bg-primary-hover active:bg-primary-active",
         outline:
-          "border border-line bg-surface text-ink hover:border-petrol/50 hover:text-petrol",
-        ghost: "text-muted hover:bg-ink/5 hover:text-ink",
+          "border border-border-strong bg-surface text-ink hover:border-primary/50 hover:bg-surface-hover hover:text-primary-hover",
+    ghost: "text-secondary hover:bg-surface-hover hover:text-ink",
+        danger: "bg-danger text-on-primary hover:bg-danger/90",
+        "danger-ghost": "text-danger hover:bg-danger/10 hover:text-danger",
       },
       size: {
-        sm: "h-8 px-3",
+        sm: "h-8 px-3 text-[12px]",
         md: "h-9 px-4",
       },
     },

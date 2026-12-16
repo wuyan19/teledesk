@@ -41,6 +41,8 @@ pub struct AppConfig {
     pub database: DatabaseConfig,
     /// 日志参数。
     pub logging: LoggingConfig,
+    /// 事件监控参数。
+    pub events: EventsConfig,
     /// 代理参数；为空表示直连。
     pub proxy: Option<ProxyConfig>,
     /// 启动行为。
@@ -83,6 +85,14 @@ pub struct LoggingConfig {
     pub json: bool,
     /// 保留的日志文件数量。
     pub max_log_files: usize,
+}
+
+/// 事件监控与历史保留参数。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct EventsConfig {
+    /// 系统事件保留天数；小于 1 时按 1 天处理。
+    pub retention_days: u32,
 }
 
 /// 代理参数。
@@ -130,6 +140,7 @@ impl Default for AppConfig {
             telegram: TelegramConfig::default(),
             database: DatabaseConfig::default(),
             logging: LoggingConfig::default(),
+            events: EventsConfig::default(),
             proxy: None,
             startup: StartupConfig::default(),
         }
@@ -154,6 +165,12 @@ impl Default for LoggingConfig {
             json: false,
             max_log_files: 14,
         }
+    }
+}
+
+impl Default for EventsConfig {
+    fn default() -> Self {
+        Self { retention_days: 7 }
     }
 }
 

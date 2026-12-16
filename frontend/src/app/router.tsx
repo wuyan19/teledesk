@@ -8,29 +8,11 @@ import { ChatsPage } from "../features/chats/ChatsPage";
 import { ContactsPage } from "../features/contacts/ContactsPage";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
 import { ForwardingPage } from "../features/forwarding/ForwardingPage";
+import { LogsPage } from "../features/logs/LogsPage";
 import { MessagesPage } from "../features/messages/MessagesPage";
-import { ModulePage } from "../features/placeholder/ModulePage";
+import { MonitoringPage } from "../features/monitoring/MonitoringPage";
+import { SchedulerPage } from "../features/scheduler/SchedulerPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
-import { modules } from "../lib/navigation";
-
-const implemented = new Set([
-  "dashboard",
-  "accounts",
-  "chats",
-  "contacts",
-  "channels",
-  "messages",
-  "forwarding",
-  "automation",
-  "settings",
-]);
-
-const placeholderRoutes = modules
-  .filter((module) => !implemented.has(module.key))
-  .map((module) => ({
-    path: module.path.replace(/^\//, ""),
-    element: <ModulePage module={module} />,
-  }));
 
 export const router = createHashRouter([
   {
@@ -45,8 +27,10 @@ export const router = createHashRouter([
       { path: "messages", element: <MessagesPage /> },
       { path: "forwarding", element: <ForwardingPage /> },
       { path: "automation", element: <AutomationPage /> },
+      { path: "scheduler", element: <SchedulerPage /> },
+      { path: "monitoring", element: <MonitoringPage /> },
+      { path: "logs", element: <LogsPage /> },
       { path: "settings", element: <SettingsPage /> },
-      ...placeholderRoutes,
     ],
   },
 ]);

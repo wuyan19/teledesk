@@ -7,8 +7,8 @@ use async_trait::async_trait;
 
 use crate::{
     Account, AccountId, AutomationRule, Chat, ChatId, Contact, DomainError, EventEnvelope,
-    ForwardLog, ForwardMapping, MappingId, Message, MessageId, RuleExecution, RuleId,
-    ScheduledTask, TaskExecution, TaskId, UserId,
+    EventFilter, ForwardLog, ForwardMapping, ForwardStats, MappingId, Message, MessageId,
+    RuleExecution, RuleId, ScheduledTask, TaskExecution, TaskId, UserId,
 };
 
 /// 账号仓储。
@@ -73,6 +73,8 @@ pub trait MessageRepository: Send + Sync {
         keyword: &str,
         limit: u32,
     ) -> Result<Vec<Message>, DomainError>;
+    /// 统计指定时间之后写入本地索引的消息数量。
+    async fn count_since(&self, since: time::OffsetDateTime) -> Result<u64, DomainError>;
 }
 
 /// 联系人仓储。
@@ -129,6 +131,11 @@ pub trait ForwardRepository: Send + Sync {
         media_album_id: i64,
         target_chat_id: ChatId,
     ) -> Result<bool, DomainError>;
+    /// 统计指定时间之后的转发投递结果。
+    async fn delivery_stats(
+        &self,
+        since: time::OffsetDateTime,
+    ) -> Result<ForwardStats, DomainError>;
 }
 
 /// 自动化规则仓储。
@@ -191,4 +198,10 @@ pub trait EventRepository: Send + Sync {
     async fn append(&self, event: &EventEnvelope) -> Result<(), DomainError>;
     /// 读取最近的事件。
     async fn list(&self, limit: u32) -> Result<Vec<EventEnvelope>, DomainError>;
+    /// 按条件查询事件。
+    async fn query(&self, filter: &EventFilter) -> Result<Vec<EventEnvelope>, DomainError>;
+    /// 按条件统计事件数量。
+    async fn count(&self, filter: &EventFilter) -> Result<u64, DomainError>;
+    /// 删除指定时间之前的事件，返回删除数量。
+    async fn prune(&self, before: time::OffsetDateTime) -> Result<u64, DomainError>;
 }

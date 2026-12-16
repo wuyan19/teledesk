@@ -76,6 +76,8 @@ pub struct AppSettings {
     pub tdlib_library: String,
     /// TDLib 版本。
     pub tdlib_version: String,
+    /// 系统事件保留天数。
+    pub event_retention_days: u32,
 }
 
 /// 读取只读应用设置。
@@ -102,5 +104,6 @@ pub fn app_settings(app: State<'_, App>) -> AppSettings {
             .to_string(),
         tdlib_library: "tdjson.dll（随应用分发）".to_owned(),
         tdlib_version: TDLIB_VERSION.to_owned(),
+        event_retention_days: context.config.events.retention_days.max(1),
     }
 }

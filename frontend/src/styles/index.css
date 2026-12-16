@@ -1,20 +1,95 @@
 @import "tailwindcss";
 
+/* 让 dark: 变体跟随应用内的 data-theme，而不是仅依赖系统偏好。 */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 @theme {
-  --font-sans: "IBM Plex Sans Variable", "Segoe UI", system-ui, sans-serif;
+  --font-sans:
+    "IBM Plex Sans Variable", "Microsoft YaHei UI", "PingFang SC", "Segoe UI",
+    system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", "Cascadia Mono", Consolas, monospace;
 
-  --color-ink: #10231e;
-  --color-paper: #f2f3ee;
-  --color-surface: #fbfbf7;
-  --color-line: #dde2d8;
-  --color-muted: #6b766a;
-  --color-petrol: #0e6b5c;
-  --color-petrol-dark: #0b5549;
-  --color-signal: #d96836;
-  --color-ok: #2f7d5a;
-  --color-warn: #a9761c;
-  --color-err: #b4443c;
+  /* Telegram 浅色主题。文字：ink=Text Primary，secondary=Text Secondary，
+     muted=Text Muted，disabled=Text Disabled。 */
+  --color-background: #ffffff;
+  --color-sidebar: #f4f6f8;
+  --color-surface: #ffffff;
+  --color-surface-secondary: #f7f9fb;
+  --color-surface-hover: #edf3f7;
+  --color-surface-selected: #e5f4fc;
+  --color-border: #e5e9ed;
+  --color-border-strong: #d6dee5;
+
+  --color-ink: #17212b;
+  --color-secondary: #70808f;
+  --color-muted: #a0adb8;
+  --color-disabled: #b8c2cc;
+
+  --color-primary: #229ed9;
+  --color-primary-hover: #1d91c7;
+  --color-primary-active: #197eaf;
+  --color-primary-light: #e5f4fc;
+  --color-primary-soft: #d4ecf8;
+  --color-on-primary: #ffffff;
+
+  /* 状态统一映射：Online/Completed=success，Offline=offline，
+     Connecting/Running=info，Paused/Warning=warning，Failed=danger。 */
+  --color-success: #22a06b;
+  --color-warning: #d99a32;
+  --color-danger: #d94f5c;
+  --color-info: #229ed9;
+  --color-offline: #8796a5;
+  --color-scrim: #17212b;
+
+  /* 形状与层次 */
+  --radius-control: 0.5rem;
+  --radius-panel: 0.75rem;
+  --shadow-overlay:
+    0 24px 64px -28px rgb(0 0 0 / 0.3), 0 2px 8px rgb(0 0 0 / 0.08);
+  --shadow-popover:
+    0 16px 40px -20px rgb(0 0 0 / 0.24), 0 2px 6px rgb(0 0 0 / 0.06);
+
+  /* 动效 */
+  --animate-overlay-in: overlay-in 160ms ease-out both;
+  --animate-dialog-in: dialog-in 190ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-toast-in: toast-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  --animate-page-in: page-in 200ms ease-out both;
+  --animate-drawer-in: drawer-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+:root[data-theme="dark"] {
+  --color-background: #17212b;
+  --color-sidebar: #1e2c38;
+  --color-surface: #212f3c;
+  --color-surface-secondary: #1b2834;
+  --color-surface-hover: #293b4a;
+  --color-surface-selected: #263f50;
+  --color-border: #2b3b49;
+  --color-border-strong: #3b4d5b;
+
+  --color-ink: #f5f7fa;
+  --color-secondary: #a5b6c5;
+  --color-muted: #718697;
+  --color-disabled: #536575;
+
+  --color-primary: #42b5ea;
+  --color-primary-hover: #55bcec;
+  --color-primary-active: #269ed5;
+  --color-primary-light: #263f50;
+  --color-primary-soft: #263f50;
+  --color-on-primary: #17212b;
+
+  --color-success: #39c98a;
+  --color-warning: #f1b84b;
+  --color-danger: #f0717d;
+  --color-info: #42b5ea;
+  --color-offline: #8497a8;
+  --color-scrim: #000000;
+
+  --shadow-overlay:
+    0 30px 80px -30px rgb(0 0 0 / 0.8), 0 2px 10px rgb(0 0 0 / 0.5);
+  --shadow-popover:
+    0 20px 48px -22px rgb(0 0 0 / 0.7), 0 2px 8px rgb(0 0 0 / 0.4);
 }
 
 @layer base {
@@ -24,22 +99,112 @@
     height: 100%;
   }
 
+  html {
+    background-color: var(--color-background);
+    color-scheme: light;
+  }
+
+  html[data-theme="dark"] {
+    color-scheme: dark;
+  }
+
   body {
-    @apply bg-paper font-sans text-ink antialiased;
+    @apply bg-background font-sans text-[13px] leading-normal text-ink antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  input[type="checkbox"] {
+    accent-color: var(--color-primary);
   }
 
   ::selection {
-    background: rgb(217 104 54 / 0.22);
+    background: color-mix(in oklab, var(--color-primary) 26%, transparent);
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-signal);
+    outline: 2px solid var(--color-primary);
     outline-offset: 2px;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgb(16 35 30 / 0.22) transparent;
+    scrollbar-color: color-mix(in oklab, var(--color-ink) 22%, transparent)
+      transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    border: 3px solid transparent;
+    border-radius: 999px;
+    background: color-mix(in oklab, var(--color-ink) 20%, transparent);
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in oklab, var(--color-ink) 34%, transparent);
+    background-clip: content-box;
+  }
+}
+
+@layer components {
+  /* 中文说明性小标题：不再使用英文等宽大写，避免噪点并保证可读性。 */
+  .micro-label {
+    @apply text-[12px] font-medium leading-4 text-secondary;
+  }
+
+  .field-label {
+    @apply block text-[12px] font-medium text-ink;
+  }
+
+  .field-hint {
+    @apply text-[12px] leading-5 text-secondary;
+  }
+
+  .field-error {
+    @apply text-[12px] leading-5 text-danger;
+  }
+
+  .field {
+    @apply h-9 w-full rounded-control border border-border bg-surface-secondary px-3 text-[13px] text-ink transition-colors duration-150 placeholder:text-muted;
+  }
+
+  .field:hover {
+    @apply border-border-strong;
+  }
+
+  .field:focus {
+    @apply border-primary bg-surface;
+  }
+
+  .field:disabled {
+    @apply cursor-not-allowed text-disabled opacity-60;
+  }
+
+  .skip-link {
+    @apply sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[70] focus:rounded-control focus:bg-surface focus:px-4 focus:py-2 focus:text-[13px] focus:font-medium focus:text-primary focus:shadow-overlay;
+  }
+
+  .route-enter {
+    @apply animate-page-in;
   }
 }
 
@@ -47,7 +212,7 @@
 .rail-line {
   background-image: linear-gradient(
     to right,
-    rgb(251 251 247 / 0.3) 0 6px,
+    var(--color-border-strong) 0 6px,
     transparent 6px 14px
   );
   background-repeat: repeat-x;
@@ -68,9 +233,71 @@
   }
 }
 
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .live-dot {
     animation: none;
     opacity: 1;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

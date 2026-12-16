@@ -47,6 +47,7 @@ fn tauri_event_name(event_type: &str) -> String {
         "forward.failed" => "forward://failed".to_owned(),
         "automation.triggered" => "automation://triggered".to_owned(),
         "automation.failed" => "automation://failed".to_owned(),
+        "task.failed" => "automation://task-failed".to_owned(),
         "system.error" => "system://error".to_owned(),
         "system.status" => "system://status".to_owned(),
         other => format!("system://{other}"),
@@ -66,6 +67,7 @@ mod tests {
         );
         assert_eq!(tauri_event_name("forward.failed"), "forward://failed");
         assert_eq!(tauri_event_name("automation.failed"), "automation://failed");
+        assert_eq!(tauri_event_name("task.failed"), "automation://task-failed");
         assert_eq!(tauri_event_name("system.status"), "system://status");
         assert_eq!(tauri_event_name("custom.event"), "system://custom.event");
     }

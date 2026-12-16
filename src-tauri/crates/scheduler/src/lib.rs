@@ -1,7 +1,7 @@
 //! 定时任务调度。
 //!
 //! 调度器只负责时间与任务生命周期，业务判断由规则引擎负责（架构 4.2）。
-//! 当前实现基于 Tokio interval，cron 表达式在阶段 5 接入。
+//! 当前实现基于 Tokio interval 与一次性延迟任务；cron 表达式暂未接入。
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -52,12 +52,25 @@ impl TokioScheduler {
         period: Duration,
         job: Arc<dyn ScheduledJob>,
     ) -> Result<(), SchedulerError> {
+        self.spawn_interval_after(task_id, Duration::ZERO, period, job)
+    }
+
+    /// 注册周期任务，首次执行在 `initial_delay` 之后；同一任务重复注册会替换旧任务。
+    ///
+    /// 用于启动恢复时按 `next_run_at` 对齐，避免每次启动立刻补跑一次。
+    pub fn spawn_interval_after(
+        &self,
+        task_id: TaskId,
+        initial_delay: Duration,
+        period: Duration,
+        job: Arc<dyn ScheduledJob>,
+    ) -> Result<(), SchedulerError> {
         if period.is_zero() {
             return Err(SchedulerError::InvalidPeriod);
         }
-
         let handle = tokio::spawn(async move {
-            let mut ticker = tokio::time::interval(period);
+            let start = tokio::time::Instant::now() + initial_delay;
+            let mut ticker = tokio::time::interval_at(start, period);
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 ticker.tick().await;
@@ -67,9 +80,28 @@ impl TokioScheduler {
             }
         });
 
-        if let Some(previous) = self.jobs().insert(task_id, handle) {
-            previous.abort();
-        }
+        self.replace(task_id, handle);
+        Ok(())
+    }
+
+    /// 注册一次性任务，在 `delay` 之后执行一次。
+    ///
+    /// 执行完成后任务会从运行列表移除；同一任务重复注册会替换旧任务。
+    pub fn spawn_once_after(
+        &self,
+        task_id: TaskId,
+        delay: Duration,
+        job: Arc<dyn ScheduledJob>,
+    ) -> Result<(), SchedulerError> {
+        let handle = tokio::spawn(async move {
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            if let Err(error) = job.run().await {
+                tracing::error!(%task_id, %error, "定时任务执行失败");
+            }
+        });
+        self.replace(task_id, handle);
         Ok(())
     }
 
@@ -87,7 +119,9 @@ impl TokioScheduler {
     /// 当前登记的任务标识（有序）。
     #[must_use]
     pub fn running(&self) -> Vec<TaskId> {
-        let mut ids: Vec<TaskId> = self.jobs().keys().copied().collect();
+        let mut jobs = self.jobs();
+        jobs.retain(|_, handle| !handle.is_finished());
+        let mut ids: Vec<TaskId> = jobs.keys().copied().collect();
         ids.sort();
         ids
     }
@@ -103,6 +137,12 @@ impl TokioScheduler {
         self.jobs
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn replace(&self, task_id: TaskId, handle: JoinHandle<()>) {
+        if let Some(previous) = self.jobs().insert(task_id, handle) {
+            previous.abort();
+        }
     }
 }
 
@@ -162,6 +202,23 @@ mod tests {
         assert_eq!(scheduler.running(), vec![task_id]);
 
         assert!(scheduler.cancel(task_id));
+        assert!(scheduler.running().is_empty());
+    }
+
+    #[tokio::test]
+    async fn runs_once_after_delay_and_prunes_finished_job() {
+        let scheduler = TokioScheduler::new();
+        let task_id = TaskId::new();
+        let job: Arc<dyn ScheduledJob> = Arc::new(CountingJob {
+            runs: AtomicUsize::new(0),
+        });
+
+        scheduler
+            .spawn_once_after(task_id, Duration::from_millis(5), job)
+            .expect("应能注册一次性任务");
+        assert_eq!(scheduler.running(), vec![task_id]);
+
+        tokio::time::sleep(Duration::from_millis(40)).await;
         assert!(scheduler.running().is_empty());
     }
 }

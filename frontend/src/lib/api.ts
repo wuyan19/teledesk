@@ -7,15 +7,25 @@ import type {
   AutomationTrigger,
   Chat,
   Contact,
+  EventEnvelope,
+  EventFilter,
   ForwardFilters,
   ForwardLog,
   ForwardMapping,
   ForwardStrategy,
   LoginState,
+  LogEntry,
+  LogExport,
+  LogQuery,
   MappingStatus,
   Message,
   RuleExecution,
+  ScheduledTask,
+  StatsOverview,
   SystemStatus,
+  TaskExecution,
+  TaskOverview,
+  TaskSchedule,
 } from "../types/api";
 import { invokeCommand, isTauriRuntime } from "./tauri";
 
@@ -51,6 +61,7 @@ export const api = {
         logDir: "%LOCALAPPDATA%\\Teledesk\\logs",
         tdlibLibrary: "tdjson.dll（随应用分发）",
         tdlibVersion: "1.8.70",
+        eventRetentionDays: 7,
       };
     }
     return invokeCommand<AppSettings>("app_settings");
@@ -321,6 +332,111 @@ export const api = {
   ): Promise<RuleExecution[]> {
     return invokeCommand<RuleExecution[]>("rule_executions", {
       ruleId,
+      limit,
+    });
+  },
+
+  async statsOverview(): Promise<StatsOverview> {
+    if (!isTauriRuntime()) {
+      return {
+        windowHours: 24,
+        accountsTotal: 0,
+        accountsOnline: 0,
+        chatsTotal: 0,
+        groupsTotal: 0,
+        channelsTotal: 0,
+        messagesRecent: 0,
+        forwardsRecent: { succeeded: 0, failed: 0, duplicate: 0, skipped: 0 },
+        forwardSuccessRate: 0,
+        rulesTotal: 0,
+        tasksTotal: 0,
+        tasksEnabled: 0,
+        errorsRecent: 0,
+        recentErrors: [],
+      };
+    }
+    return invokeCommand<StatsOverview>("stats_overview");
+  },
+
+  async listEvents(filter: EventFilter): Promise<EventEnvelope[]> {
+    if (!isTauriRuntime()) {
+      return [];
+    }
+    return invokeCommand<EventEnvelope[]>("list_events", { filter });
+  },
+
+  async listLogs(query: LogQuery): Promise<LogEntry[]> {
+    if (!isTauriRuntime()) {
+      return [];
+    }
+    return invokeCommand<LogEntry[]>("list_logs", { query });
+  },
+
+  async exportLogs(query: LogQuery): Promise<LogExport> {
+    if (!isTauriRuntime()) {
+      return { path: "", lines: 0 };
+    }
+    return invokeCommand<LogExport>("export_logs", { query });
+  },
+
+  async listTaskOverview(): Promise<TaskOverview[]> {
+    if (!isTauriRuntime()) {
+      return [];
+    }
+    return invokeCommand<TaskOverview[]>("list_task_overview");
+  },
+
+  async createTask(
+    ruleId: string,
+    name: string,
+    schedule: TaskSchedule,
+  ): Promise<ScheduledTask> {
+    if (!isTauriRuntime()) {
+      throw new Error("定时任务仅在桌面应用中可用");
+    }
+    return invokeCommand<ScheduledTask>("task_create", {
+      ruleId,
+      name,
+      schedule,
+    });
+  },
+
+  async updateTask(
+    taskId: string,
+    name: string,
+    schedule: TaskSchedule,
+  ): Promise<ScheduledTask> {
+    return invokeCommand<ScheduledTask>("task_update", {
+      taskId,
+      name,
+      schedule,
+    });
+  },
+
+  async setTaskStatus(
+    taskId: string,
+    status: "enabled" | "paused",
+  ): Promise<ScheduledTask> {
+    return invokeCommand<ScheduledTask>("task_set_status", {
+      taskId,
+      status,
+    });
+  },
+
+  async deleteTask(taskId: string): Promise<boolean> {
+    return invokeCommand<boolean>("task_delete", { taskId });
+  },
+
+  async runTaskNow(taskId: string): Promise<void> {
+    await invokeCommand("task_run_now", { taskId });
+  },
+
+  async taskExecutions(
+    taskId: string,
+    limit = 50,
+  ): Promise<TaskExecution[]> {
+    return invokeCommand<TaskExecution[]>("task_executions", {
+      taskId,
       limit,
     });
   },

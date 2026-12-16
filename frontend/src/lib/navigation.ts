@@ -48,7 +48,7 @@ export const modules: AppModule[] = [
     capabilities: [
       "系统就绪状态、数据库与数据目录",
       "事件通道连接状态与最近事件",
-      "阶段进度与待接入能力",
+      "阶段进度与错误告警",
     ],
   },
   {

@@ -7,12 +7,16 @@ publish = false
 description = "应用服务与业务用例编排"
 
 [dependencies]
+async-trait.workspace = true
 base64.workspace = true
 teledesk-automation.workspace = true
 teledesk-domain.workspace = true
 teledesk-event-bus.workspace = true
 teledesk-forwarding.workspace = true
+teledesk-scheduler.workspace = true
 teledesk-telegram-adapter.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 time.workspace = true
 tokio.workspace = true

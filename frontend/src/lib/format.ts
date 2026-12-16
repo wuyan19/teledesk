@@ -1,4 +1,9 @@
-import type { AccountStatus, ChatKind, MessageKind } from "../types/api";
+import type {
+  AccountStatus,
+  ChatKind,
+  EventEnvelope,
+  MessageKind,
+} from "../types/api";
 
 export const accountStatusLabels: Record<AccountStatus, string> = {
   offline: "离线",
@@ -8,16 +13,6 @@ export const accountStatusLabels: Record<AccountStatus, string> = {
   online: "在线",
   logging_out: "退出中",
   failed: "失败",
-};
-
-export const accountStatusTones: Record<AccountStatus, string> = {
-  offline: "text-muted",
-  connecting: "text-warn",
-  waiting_for_code: "text-warn",
-  waiting_for_password: "text-warn",
-  online: "text-ok",
-  logging_out: "text-warn",
-  failed: "text-err",
 };
 
 export function errorMessage(error: unknown): string {
@@ -72,12 +67,53 @@ const eventLabels: Record<string, string> = {
   "forward.failed": "转发失败",
   "automation.triggered": "规则触发",
   "automation.failed": "规则执行失败",
+  "task.failed": "任务执行失败",
   "system.error": "系统错误",
   "system.status": "系统状态",
 };
 
 export function eventLabel(eventType: string): string {
   return eventLabels[eventType] ?? eventType;
+}
+
+/** 从事件负载里提取最适合列表展示的一句话摘要。 */
+export function eventSummary(event: EventEnvelope): string {
+  const payload = event.payload;
+  if (payload && typeof payload === "object") {
+    const record = payload as Record<string, unknown>;
+    for (const key of ["reason", "message", "detail", "ruleName"]) {
+      const value = record[key];
+      if (typeof value === "string" && value.trim()) {
+        return value;
+      }
+    }
+  }
+  return event.eventType;
+}
+
+export type EventTone =
+  | "success"
+  | "warning"
+  | "danger"
+  | "primary"
+  | "info"
+  | "neutral";
+
+/** 事件类型对应的展示色调。 */
+export function eventTone(eventType: string): EventTone {
+  if (eventType === "system.error" || eventType.endsWith(".failed")) {
+    return "danger";
+  }
+  if (eventType.startsWith("forward.") || eventType.startsWith("automation.")) {
+    return "primary";
+  }
+  if (eventType.startsWith("account.") || eventType.startsWith("telegram.")) {
+    return "success";
+  }
+  if (eventType === "message.new") {
+    return "info";
+  }
+  return "neutral";
 }
 
 export function formatTime(value: string): string {
@@ -134,5 +170,20 @@ export function formatDateTime(value: string): string {
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
+  });
+}
+
+export function formatDateTimeSeconds(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return date.toLocaleString("zh-CN", {
+    hour12: false,
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
   });
 }

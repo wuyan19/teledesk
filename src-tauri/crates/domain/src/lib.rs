@@ -13,6 +13,7 @@ mod event;
 mod forwarding;
 mod ids;
 mod message;
+mod monitoring;
 mod phone;
 mod ports;
 mod task;
@@ -32,9 +33,12 @@ pub use forwarding::{
 };
 pub use ids::{AccountId, ChatId, MappingId, MessageId, RuleId, TaskId, UserId};
 pub use message::{Message, MessageKind, MessageMedia};
+pub use monitoring::{EventFilter, ForwardStats};
 pub use phone::normalize_phone;
 pub use ports::{
     AccountRepository, ChatRepository, ContactRepository, EventRepository, ForwardRepository,
     MessageRepository, RuleRepository, SettingsRepository, TaskRepository,
 };
-pub use task::{ExecutionStatus, ScheduledTask, TaskExecution, TaskSchedule, TaskStatus, TaskType};
+pub use task::{
+    ExecutionStatus, ScheduledTask, TaskExecution, TaskOverview, TaskSchedule, TaskStatus, TaskType,
+};

@@ -15,6 +15,7 @@ const CHANNELS = [
   "forward://failed",
   "automation://triggered",
   "automation://failed",
+  "automation://task-failed",
   "system://status",
   "system://error",
 ] as const;

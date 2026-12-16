@@ -1,7 +1,7 @@
 //! 敏感信息安全存储。
 //!
-//! Windows 上使用 Credential Manager / DPAPI 的实现属于阶段 2 工作；当前提供
-//! 明确的不可用实现，避免调用方误以为密钥已被保护（架构 8.1）。
+//! Windows 上使用 Credential Manager / DPAPI 的实现尚未接入；当前提供明确的
+//! 不可用实现，避免调用方误以为密钥已被保护（架构 8.1）。
 
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
@@ -36,19 +36,19 @@ pub struct UnavailableSecretStore;
 impl SecretStore for UnavailableSecretStore {
     fn put(&self, _key: &str, _secret: &str) -> Result<(), SecurityError> {
         Err(SecurityError::Unsupported(
-            "Windows DPAPI / Credential Manager 接入计划在阶段 2",
+            "Windows DPAPI / Credential Manager 尚未接入",
         ))
     }
 
     fn get(&self, _key: &str) -> Result<Option<String>, SecurityError> {
         Err(SecurityError::Unsupported(
-            "Windows DPAPI / Credential Manager 接入计划在阶段 2",
+            "Windows DPAPI / Credential Manager 尚未接入",
         ))
     }
 
     fn delete(&self, _key: &str) -> Result<bool, SecurityError> {
         Err(SecurityError::Unsupported(
-            "Windows DPAPI / Credential Manager 接入计划在阶段 2",
+            "Windows DPAPI / Credential Manager 尚未接入",
         ))
     }
 }

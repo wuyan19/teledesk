@@ -51,26 +51,28 @@ export function TargetPicker({
   };
 
   return (
-    <div className="rounded-md border border-line">
-      <div className="flex items-center gap-2 border-b border-line px-2.5 py-2">
+    <div className="rounded-control border border-border bg-surface-secondary">
+      <div className="flex items-center gap-2 border-b border-border px-2.5 py-2">
         <Search
-          className="h-3.5 w-3.5 shrink-0 text-muted/60"
+          className="h-3.5 w-3.5 shrink-0 text-muted"
           strokeWidth={1.75}
+          aria-hidden="true"
         />
         <input
           value={keyword}
           onChange={(event) => setKeyword(event.target.value)}
           placeholder="过滤会话"
+          aria-label="过滤目标会话"
           disabled={disabled}
-          className="h-6 flex-1 bg-transparent text-[11px] text-ink outline-none placeholder:text-muted/50"
+          className="h-6 flex-1 bg-transparent text-[12px] text-ink placeholder:text-muted"
         />
-        <span className="shrink-0 font-mono text-[9px] text-muted">
+        <span className="shrink-0 rounded-full bg-surface px-2 py-0.5 font-mono text-[11px] text-secondary">
           已选 {selected.length}
         </span>
       </div>
-      <div className="max-h-44 overflow-y-auto p-1.5">
+      <div className="p-1.5">
         {candidates.length === 0 ? (
-          <p className="px-2 py-3 text-[11px] text-muted">
+          <p className="px-2 py-3 text-[12px] text-secondary">
             没有可选的会话；先到会话管理同步会话列表。
           </p>
         ) : (
@@ -81,7 +83,8 @@ export function TargetPicker({
                 key={chat.id}
                 className={cn(
                   "flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 transition-colors",
-                  checked ? "bg-petrol/10" : "hover:bg-paper",
+                  checked ? "bg-surface-selected" : "hover:bg-surface-hover",
+                  "focus-within:outline focus-within:outline-2 focus-within:outline-offset-1 focus-within:outline-primary",
                   disabled && "cursor-not-allowed opacity-50",
                 )}
               >
@@ -90,12 +93,12 @@ export function TargetPicker({
                   checked={checked}
                   disabled={disabled}
                   onChange={() => toggle(chat.id)}
-                  className="h-3.5 w-3.5 accent-petrol"
+                  className="h-3.5 w-3.5 accent-primary"
                 />
-                <span className="min-w-0 flex-1 truncate text-[11px] text-ink">
+                <span className="min-w-0 flex-1 truncate text-[12px] text-ink">
                   {chat.title}
                 </span>
-                <span className="shrink-0 font-mono text-[9px] text-muted">
+                <span className="shrink-0 font-mono text-[11px] text-secondary">
                   {chatKindLabels[chat.kind]}
                 </span>
               </label>
